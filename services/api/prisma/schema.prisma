@@ -1,0 +1,324 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum MembershipRole {
+  OWNER
+  ADMIN
+  DISPATCHER
+  DRIVER
+  CUSTOMER
+}
+
+enum MembershipStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+}
+
+enum DeliveryStatus {
+  CREATED
+  READY
+  DISPATCHED
+  IN_TRANSIT
+  DELIVERED
+  CANCELLED
+  DELIVERY_FAILED
+}
+
+enum VehicleType {
+  MOTORCYCLE
+  SEDAN
+  H100
+  SINGLE_CAB
+}
+
+enum AssignmentStatus {
+  OFFERED
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  CANCELLED
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+
+model User {
+  id              String            @id @default(uuid()) @db.Uuid
+  oidcSubject     String            @unique
+  email           String            @unique
+  phone           String?
+  fullName        String?
+  avatarUrl       String?
+  isActive        Boolean           @default(true)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  memberships     Membership[]
+  customerProfiles CustomerProfile[]
+  driverProfiles  DriverProfile[]
+  devices         Device[]
+  notifications   Notification[]
+  auditLogs       AuditLog[]
+
+  @@index([email])
+  @@index([oidcSubject])
+}
+
+model Organization {
+  id              String            @id @default(uuid()) @db.Uuid
+  name            String
+  slug            String            @unique
+  documentCnpj    String?           @unique
+  isActive        Boolean           @default(true)
+  settings        Json?             @default("{}")
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  memberships     Membership[]
+  roles           Role[]
+  customerProfiles CustomerProfile[]
+  driverProfiles  DriverProfile[]
+  deliveries      Delivery[]
+  auditLogs       AuditLog[]
+  outboxEvents    OutboxEvent[]
+
+  @@index([slug])
+}
+
+model Role {
+  id              String            @id @default(uuid()) @db.Uuid
+  organizationId  String            @db.Uuid
+  name            String
+  description     String?
+  permissions     String[]          @default([])
+  createdAt       DateTime          @default(now())
+
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  memberships     Membership[]
+
+  @@unique([organizationId, name])
+}
+
+model Membership {
+  id              String            @id @default(uuid()) @db.Uuid
+  userId          String            @db.Uuid
+  organizationId  String            @db.Uuid
+  role            MembershipRole
+  customRoleId    String?           @db.Uuid
+  status          MembershipStatus  @default(INVITED)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customRole      Role?             @relation(fields: [customRoleId], references: [id])
+
+  @@unique([userId, organizationId])
+  @@index([organizationId, role, status])
+}
+
+model CustomerProfile {
+  id              String            @id @default(uuid()) @db.Uuid
+  userId          String            @db.Uuid
+  organizationId  String            @db.Uuid
+  defaultAddress  String?
+  documentCpf     String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deliveries      Delivery[]
+
+  @@unique([userId, organizationId])
+}
+
+model DriverProfile {
+  id              String            @id @default(uuid()) @db.Uuid
+  userId          String            @db.Uuid
+  organizationId  String            @db.Uuid
+  cnhNumber       String?
+  licensePlate    String?
+  vehicleType     VehicleType       @default(MOTORCYCLE)
+  isOnline        Boolean           @default(false)
+  isApproved      Boolean           @default(false)
+  ratingAverage   Decimal?          @default(5.0) @db.Decimal(3, 2)
+  currentLatitude Decimal?          @db.Decimal(9, 6)
+  currentLongitude Decimal?         @db.Decimal(9, 6)
+  lastLocationAt  DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assignments     DeliveryAssignment[]
+  locations       LocationSample[]
+
+  @@unique([userId, organizationId])
+  @@index([organizationId, isOnline, isApproved])
+}
+
+model Delivery {
+  id              String            @id @default(uuid()) @db.Uuid
+  organizationId  String            @db.Uuid
+  customerId      String            @db.Uuid
+  trackingCode    String            @unique
+  status          DeliveryStatus    @default(CREATED)
+  vehicleType     VehicleType       @default(MOTORCYCLE)
+
+  pickupAddress   String
+  pickupLatitude  Decimal           @db.Decimal(9, 6)
+  pickupLongitude Decimal           @db.Decimal(9, 6)
+
+  dropoffAddress  String
+  dropoffLatitude Decimal           @db.Decimal(9, 6)
+  dropoffLongitude Decimal          @db.Decimal(9, 6)
+
+  securityPin     String            @db.VarChar(6) // Código de confirmação de entrega
+  packageDetails  String?
+  estimatedMinutes Int?
+
+  createdAt       DateTime          @default(now())
+  readyAt         DateTime?
+  dispatchedAt    DateTime?
+  inTransitAt     DateTime?
+  deliveredAt     DateTime?
+  cancelledAt     DateTime?
+  updatedAt       DateTime          @updatedAt
+
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer        CustomerProfile   @relation(fields: [customerId], references: [id])
+  assignments     DeliveryAssignment[]
+  events          DeliveryEvent[]
+  locations       LocationSample[]
+
+  @@index([organizationId, status, createdAt])
+  @@index([trackingCode])
+}
+
+model DeliveryAssignment {
+  id              String            @id @default(uuid()) @db.Uuid
+  deliveryId      String            @db.Uuid
+  driverId        String            @db.Uuid
+  status          AssignmentStatus  @default(OFFERED)
+  assignedAt      DateTime          @default(now())
+  respondedAt     DateTime?
+
+  delivery        Delivery          @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  driver          DriverProfile     @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryId, driverId, status])
+  @@index([driverId, status])
+}
+
+model DeliveryEvent {
+  id              String            @id @default(uuid()) @db.Uuid
+  deliveryId      String            @db.Uuid
+  actorUserId     String            @db.Uuid
+  actorRole       String
+  fromStatus      DeliveryStatus?
+  toStatus        DeliveryStatus
+  reason          String?
+  latitude        Decimal?          @db.Decimal(9, 6)
+  longitude       Decimal?          @db.Decimal(9, 6)
+  metadata        Json?             @default("{}")
+  createdAt       DateTime          @default(now())
+
+  delivery        Delivery          @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryId, createdAt])
+}
+
+model LocationSample {
+  id              String            @id @default(uuid()) @db.Uuid
+  deliveryId      String            @db.Uuid
+  driverId        String            @db.Uuid
+  latitude        Decimal           @db.Decimal(9, 6)
+  longitude       Decimal           @db.Decimal(9, 6)
+  accuracyM       Float?
+  heading         Float?
+  speedMps        Float?
+  capturedAt      DateTime
+  receivedAt      DateTime          @default(now())
+
+  delivery        Delivery          @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  driver          DriverProfile     @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryId, capturedAt])
+  @@index([driverId, capturedAt])
+}
+
+model Device {
+  id              String            @id @default(uuid()) @db.Uuid
+  userId          String            @db.Uuid
+  pushToken       String            @unique
+  platform        String            // "ios" | "android" | "web"
+  appVersion      String?
+  lastActiveAt    DateTime          @default(now())
+
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, platform])
+}
+
+model Notification {
+  id              String            @id @default(uuid()) @db.Uuid
+  userId          String            @db.Uuid
+  title           String
+  body            String
+  type            String            // "DELIVERY_STATUS" | "ALERT" | "SYSTEM"
+  data            Json?             @default("{}")
+  isRead          Boolean           @default(false)
+  createdAt       DateTime          @default(now())
+  readAt          DateTime?
+
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+}
+
+model AuditLog {
+  id              String            @id @default(uuid()) @db.Uuid
+  organizationId  String?           @db.Uuid
+  userId          String?           @db.Uuid
+  action          String
+  resourceType    String
+  resourceId      String?
+  ipAddress       String?
+  userAgent       String?
+  diff            Json?             @default("{}")
+  createdAt       DateTime          @default(now())
+
+  organization    Organization?     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user            User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([resourceType, resourceId])
+}
+
+model OutboxEvent {
+  id              String            @id @default(uuid()) @db.Uuid
+  organizationId  String            @db.Uuid
+  eventType       String
+  payload         Json
+  status          OutboxStatus      @default(PENDING)
+  retryCount      Int               @default(0)
+  errorMessage    String?
+  createdAt       DateTime          @default(now())
+  processedAt     DateTime?
+
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([organizationId, eventType])
+}
