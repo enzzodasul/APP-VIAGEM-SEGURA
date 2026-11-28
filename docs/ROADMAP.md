@@ -7,17 +7,18 @@
 - **Autenticação OIDC**: verificação de JWT com `jose` e injeção explícita de `verifyIdToken` no Fastify (sem estado global mutável).
 - **Contexto de Organização e RBAC/ACL**: plugins `auth`, `org-context` e `acl` com `fastify-plugin` para aplicação global e leitura de `config.access` por rota.
 - **CRUD de Entregas (`/delivery`)**: criação, leitura, atualização e remoção com escopo obrigatório por `organizationId`, geração server-side de `trackingCode` e `securityPin`, e omissão de `securityPin` nas respostas.
-- **Suíte de Testes (Mocked DB + DI)**: 24 testes passando (`@viagem-segura/validators`: 4, `viagem-segura-api`: 20 cobrindo health, OIDC, RBAC, 401/403/404 e isolamento multiempresa).
+- **Suíte de Testes (Mocked DB + DI)**: 36 testes passando (`@viagem-segura/validators`: 4, `viagem-segura-api`: 32 cobrindo health, OIDC, RBAC, ciclo de vida, atribuição de motorista, rollback transacional, concorrência e isolamento multiempresa).
+- **Ciclo de Vida das Entregas (State Machine)**:
+  - Transições válidas (`CREATED` → `READY` → `DISPATCHED` → `IN_TRANSIT` → `DELIVERED`, além de `CANCELLED` e `DELIVERY_FAILED`).
+  - Registro atômico de `DeliveryEvent` em transação Prisma (`$transaction`) com guarda otimista de concorrência (`409 Conflict`).
+  - Associação segura de motorista (`DeliveryAssignment`) validando `Membership` `ACTIVE` (`DRIVER`) e `DriverProfile` aprovado na mesma organização; restrição de `DRIVER` apenas a entregas atribuídas e bloqueio de `CUSTOMER`.
 
 ## Em Progresso / Próxima Etapa (IN PROGRESS / NEXT)
 
-- **Ciclo de Vida das Entregas (State Machine)**:
-  - Transições válidas (`CREATED` → `READY` → `DISPATCHED` → `IN_TRANSIT` → `DELIVERED`, além de `CANCELLED` e `DELIVERY_FAILED`).
-  - Registro atômico de `DeliveryEvent` em transação Prisma e controle de concorrência.
-  - Associação segura de motorista (`DeliveryAssignment`) e restrição de atualização de status para `DRIVER` apenas em entregas atribuídas.
 - **Testes com Infraestrutura Real**:
-  - Testes de integração contra PostgreSQL/PostGIS real (Docker) e validação de migrations.
+  - Testes de integração contra PostgreSQL/PostGIS real (Docker) e validação de migrations/concorrência real.
   - Testes OIDC com chaves RSA reais geradas via `jose`.
+- **Lint**: configurar ESLint no monorepo (atualmente não há script `lint` configurado).
 
 ## Planejado (TODO)
 

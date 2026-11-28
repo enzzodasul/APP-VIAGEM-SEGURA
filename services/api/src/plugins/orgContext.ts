@@ -27,13 +27,13 @@ const orgContextPluginAsync: FastifyPluginAsync = async (fastify) => {
           organizationId: user.orgClaim ?? "",
         },
       },
-      select: { organizationId: true, role: true },
+      select: { organizationId: true, role: true, status: true },
     });
 
-    if (!membership) {
+    if (!membership || (membership.status && membership.status !== "ACTIVE")) {
       return reply
         .code(403)
-        .send({ error: "FORBIDDEN", message: "User has no organization membership" });
+        .send({ error: "FORBIDDEN", message: "User has no active organization membership" });
     }
 
     (request as any).org = {

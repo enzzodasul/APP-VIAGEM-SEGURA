@@ -19,3 +19,7 @@ Motivo: reduzir risco de implementar armazenamento de senha, recuperação, MFA 
 ## ADR-005 — Multi-tenant desde o início
 Status: Aceito.
 Motivo: produto comercial para múltiplas organizações; isolamento obrigatório em todas as camadas.
+
+## ADR-006 — Máquina de estados centralizada, eventos atômicos e concorrência otimista
+Status: Aceito.
+Motivo: toda transição de `DeliveryStatus` e registro de `DeliveryEvent` ocorre dentro de `prisma.$transaction` com `updateMany` condicional no estado de origem (`409 Conflict` em concorrência). Atribuições de `DeliveryAssignment` usam isolamento `Serializable` e validam `Membership` `ACTIVE` (`DRIVER`) e `DriverProfile` aprovado na mesma organização.

@@ -32,7 +32,14 @@ A ordem dos plugins globais em `services/api/src/app.ts` é:
 - Forneça um mock de `prisma` compatível com o schema real (respeitando `where`, `select`, `updateMany` e `deleteMany` com `organizationId`).
 - Sempre teste os cenários: sem token (`401`), token inválido (`401`), sem membership (`403`), papel sem permissão (`403`), mesma organização (`200`/`201`/`204`) e outra organização (`404`).
 
-## 5. Comandos úteis
+## 5. Endpoints de Entrega (`/delivery`)
+
+- `GET /delivery/:id`, `POST /delivery`, `PATCH /delivery/:id`, `DELETE /delivery/:id`: CRUD com escopo por `organizationId` e omissão de `securityPin`.
+- `POST /delivery/:id/transition`: transição atômica de status (`DeliveryStatus`) + criação de `DeliveryEvent` com guarda otimista (`409 Conflict`).
+- `GET /delivery/:id/events`: histórico cronológico de eventos da entrega.
+- `POST /delivery/:id/assign`, `GET /delivery/:id/assignment`, `DELETE /delivery/:id/assignment`: atribuição/consulta/remoção de motorista (`DRIVER` ativo e aprovado na mesma organização).
+
+## 6. Comandos úteis
 
 ```bash
 # Validar schema Prisma (requer DATABASE_URL definida no ambiente)

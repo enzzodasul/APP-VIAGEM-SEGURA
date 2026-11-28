@@ -7,8 +7,17 @@
 // resolved in `orgContextPlugin`.
 // ---------------------------------------------------------------
 
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import crypto from "node:crypto";
+import { z } from "zod";
+import { AssignmentStatus, DeliveryStatus, MembershipRole } from "@prisma/client";
+import {
+  assignDriverToDelivery,
+  DeliveryDomainError,
+  deliveryPublicSelect,
+  transitionDeliveryStatus,
+  unassignDriverFromDelivery,
+} from "./delivery.lifecycle.js";
 
 /** Generate a random alphanumeric tracking code (12 chars). */
 function generateTrackingCode(): string {
@@ -21,30 +30,24 @@ function generateSecurityPin(): string {
   return num.toString().padStart(6, "0");
 }
 
-const deliveryPublicSelect = {
-  id: true,
-  organizationId: true,
-  customerId: true,
-  trackingCode: true,
-  status: true,
-  vehicleType: true,
-  pickupAddress: true,
-  pickupLatitude: true,
-  pickupLongitude: true,
-  dropoffAddress: true,
-  dropoffLatitude: true,
-  dropoffLongitude: true,
-  // securityPin intentionally excluded
-  packageDetails: true,
-  estimatedMinutes: true,
-  createdAt: true,
-  readyAt: true,
-  dispatchedAt: true,
-  inTransitAt: true,
-  deliveredAt: true,
-  cancelledAt: true,
-  updatedAt: true,
-} as const;
+const transitionBodySchema = z.object({
+  targetStatus: z.nativeEnum(DeliveryStatus),
+  reason: z.string().max(255).optional(),
+  securityPin: z.string().regex(/^\d{4,6}$/, "PIN deve possuir entre 4 e 6 dígitos numéricos").optional(),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
+});
+
+const assignBodySchema = z.object({
+  driverUserId: z.string().min(1, "driverUserId é obrigatório"),
+});
+
+function handleDomainError(err: unknown, reply: FastifyReply) {
+  if (err instanceof DeliveryDomainError) {
+    return reply.code(err.statusCode).send({ error: err.code, message: err.message });
+  }
+  throw err;
+}
 
 export const deliveryRoutes: FastifyPluginAsync = async (fastify) => {
   // ---------- READ (GET /:id) ----------
@@ -196,6 +199,183 @@ export const deliveryRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.code(404).send({ error: "NOT_FOUND", message: "Delivery not found or not owned" });
       }
       return reply.code(204).send();
+    },
+  );
+
+  // ---------- TRANSITION STATUS (POST /:id/transition) ----------
+  fastify.post<{ Params: { id: string } }>(
+    "/:id/transition",
+    { config: { access: { resource: "delivery", action: "update" } } },
+    async (request, reply) => {
+      const org = request.org;
+      const user = request.user;
+      if (!org || !user) {
+        return reply.code(401).send({ error: "UNAUTHORIZED", message: "Missing auth or org context" });
+      }
+
+      const parsed = transitionBodySchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error: "BAD_REQUEST",
+          message: parsed.error.issues[0]?.message ?? "Invalid transition payload",
+        });
+      }
+
+      try {
+        const result = await transitionDeliveryStatus(fastify.prisma, {
+          deliveryId: request.params.id,
+          organizationId: org.id,
+          actorUserId: user.sub,
+          actorRole: org.role,
+          targetStatus: parsed.data.targetStatus,
+          reason: parsed.data.reason,
+          securityPin: parsed.data.securityPin,
+          latitude: parsed.data.latitude,
+          longitude: parsed.data.longitude,
+        });
+        return reply.code(200).send(result);
+      } catch (err) {
+        return handleDomainError(err, reply);
+      }
+    },
+  );
+
+  // ---------- EVENTS HISTORY (GET /:id/events) ----------
+  fastify.get<{ Params: { id: string } }>(
+    "/:id/events",
+    { config: { access: { resource: "delivery", action: "read" } } },
+    async (request, reply) => {
+      const org = request.org;
+      const user = request.user;
+      if (!org || !user) {
+        return reply.code(401).send({ error: "UNAUTHORIZED", message: "Missing auth or org context" });
+      }
+
+      const delivery = await fastify.prisma.delivery.findFirst({
+        where: { id: request.params.id, organizationId: org.id },
+        select: { id: true, customerId: true },
+      });
+
+      if (!delivery) {
+        return reply.code(404).send({ error: "NOT_FOUND", message: "Delivery not found" });
+      }
+
+      if (org.role === MembershipRole.CUSTOMER && fastify.prisma.customerProfile) {
+        const customerProfile = await fastify.prisma.customerProfile.findUnique({
+          where: { userId_organizationId: { userId: user.sub, organizationId: org.id } },
+          select: { id: true },
+        });
+        if (!customerProfile || customerProfile.id !== delivery.customerId) {
+          return reply.code(403).send({ error: "FORBIDDEN", message: "Cannot access another customer's delivery" });
+        }
+      }
+
+      const events = await fastify.prisma.deliveryEvent.findMany({
+        where: { deliveryId: delivery.id },
+        orderBy: { createdAt: "asc" },
+      });
+
+      return reply.code(200).send({ events });
+    },
+  );
+
+  // ---------- ASSIGN DRIVER (POST /:id/assign) ----------
+  fastify.post<{ Params: { id: string } }>(
+    "/:id/assign",
+    { config: { access: { resource: "delivery", action: "assign" } } },
+    async (request, reply) => {
+      const org = request.org;
+      const user = request.user;
+      if (!org || !user) {
+        return reply.code(401).send({ error: "UNAUTHORIZED", message: "Missing auth or org context" });
+      }
+
+      const parsed = assignBodySchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({
+          error: "BAD_REQUEST",
+          message: parsed.error.issues[0]?.message ?? "Invalid assignment payload",
+        });
+      }
+
+      try {
+        const result = await assignDriverToDelivery(fastify.prisma, {
+          deliveryId: request.params.id,
+          organizationId: org.id,
+          actorUserId: user.sub,
+          actorRole: org.role,
+          driverUserId: parsed.data.driverUserId,
+        });
+        return reply.code(200).send(result);
+      } catch (err) {
+        return handleDomainError(err, reply);
+      }
+    },
+  );
+
+  // ---------- GET CURRENT ASSIGNMENT (GET /:id/assignment) ----------
+  fastify.get<{ Params: { id: string } }>(
+    "/:id/assignment",
+    { config: { access: { resource: "delivery", action: "read" } } },
+    async (request, reply) => {
+      const org = request.org;
+      const user = request.user;
+      if (!org || !user) {
+        return reply.code(401).send({ error: "UNAUTHORIZED", message: "Missing auth or org context" });
+      }
+
+      const delivery = await fastify.prisma.delivery.findFirst({
+        where: { id: request.params.id, organizationId: org.id },
+        select: { id: true, customerId: true },
+      });
+
+      if (!delivery) {
+        return reply.code(404).send({ error: "NOT_FOUND", message: "Delivery not found" });
+      }
+
+      if (org.role === MembershipRole.CUSTOMER && fastify.prisma.customerProfile) {
+        const customerProfile = await fastify.prisma.customerProfile.findUnique({
+          where: { userId_organizationId: { userId: user.sub, organizationId: org.id } },
+          select: { id: true },
+        });
+        if (!customerProfile || customerProfile.id !== delivery.customerId) {
+          return reply.code(403).send({ error: "FORBIDDEN", message: "Cannot access another customer's delivery" });
+        }
+      }
+
+      const assignment = await fastify.prisma.deliveryAssignment.findFirst({
+        where: {
+          deliveryId: delivery.id,
+          status: { in: [AssignmentStatus.ACCEPTED, AssignmentStatus.OFFERED] },
+        },
+      });
+
+      return reply.code(200).send({ assignment: assignment ?? null });
+    },
+  );
+
+  // ---------- UNASSIGN DRIVER (DELETE /:id/assignment) ----------
+  fastify.delete<{ Params: { id: string } }>(
+    "/:id/assignment",
+    { config: { access: { resource: "delivery", action: "assign" } } },
+    async (request, reply) => {
+      const org = request.org;
+      const user = request.user;
+      if (!org || !user) {
+        return reply.code(401).send({ error: "UNAUTHORIZED", message: "Missing auth or org context" });
+      }
+
+      try {
+        const result = await unassignDriverFromDelivery(fastify.prisma, {
+          deliveryId: request.params.id,
+          organizationId: org.id,
+          actorUserId: user.sub,
+          actorRole: org.role,
+        });
+        return reply.code(200).send(result);
+      } catch (err) {
+        return handleDomainError(err, reply);
+      }
     },
   );
 };

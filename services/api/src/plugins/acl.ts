@@ -24,12 +24,14 @@ const permissionMatrix: Record<MembershipRole, Array<{ resource: string; action:
     { resource: "delivery", action: "read" },
     { resource: "delivery", action: "update" },
     { resource: "delivery", action: "delete" },
+    { resource: "delivery", action: "assign" },
     { resource: "user", action: "read" },
     { resource: "user", action: "update" },
   ],
   DISPATCHER: [
     { resource: "delivery", action: "read" },
     { resource: "delivery", action: "update" },
+    { resource: "delivery", action: "assign" },
   ],
   DRIVER: [
     { resource: "delivery", action: "read" },

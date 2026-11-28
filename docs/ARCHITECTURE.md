@@ -53,3 +53,9 @@ Não introduzir Kafka, Kubernetes ou microsserviços sem evidência operacional.
 
 ## 8. Integrações
 Provedor de identidade OIDC gerenciado; Google e Apple configurados no provedor. Mapas/rotas escolhidos após avaliar custo, cobertura, licenciamento e experiência. Push via APNs/FCM. E-mail via provedor transacional.
+
+## 9. Ciclo de Vida das Entregas e Atribuição
+- Máquina de estados centralizada em `services/api/src/modules/delivery/delivery.lifecycle.ts`: `CREATED → READY → DISPATCHED → IN_TRANSIT → DELIVERED`, além de `CANCELLED` e `DELIVERY_FAILED`.
+- Toda transição executa atualização condicional (`where: { id, organizationId, status: currentStatus }`) e cria `DeliveryEvent` na mesma transação Prisma.
+- `DRIVER` só pode transicionar entregas com `DeliveryAssignment` `ACCEPTED` vinculada ao seu `DriverProfile` aprovado na mesma organização.
+- `securityPin` nunca é retornado nas projeções públicas (`deliveryPublicSelect`).
