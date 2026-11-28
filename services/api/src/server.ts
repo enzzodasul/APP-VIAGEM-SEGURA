@@ -1,8 +1,16 @@
 import { buildApp } from "./app.js";
 import { env } from "./config/env.js";
+import { attachTrackingSocket } from "./realtime/tracking.socket.js";
 
 async function main() {
   const app = await buildApp();
+  const io = app.hasDecorator("prisma")
+    ? attachTrackingSocket(app.server, {
+        prisma: app.prisma,
+        verifyIdToken: app.verifyIdToken,
+        corsOrigin: env.CORS_ORIGIN,
+      })
+    : null;
 
   // Tratamento de encerramento gracioso (Graceful Shutdown)
   const signals: NodeJS.Signals[] = ["SIGINT", "SIGTERM"];
@@ -10,6 +18,9 @@ async function main() {
     process.on(signal, async () => {
       app.log.info(`Recebido sinal ${signal}. Encerrando servidor graciosamente...`);
       try {
+        if (io) {
+          await new Promise<void>((resolve) => io.close(() => resolve()));
+        }
         await app.close();
         process.exit(0);
       } catch (err) {
