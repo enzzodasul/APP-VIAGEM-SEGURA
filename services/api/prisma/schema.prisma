@@ -52,6 +52,12 @@ enum OutboxStatus {
   FAILED
 }
 
+enum TrackingSessionStatus {
+  ACTIVE
+  CLOSED
+  EXPIRED
+}
+
 model User {
   id              String            @id @default(uuid()) @db.Uuid
   oidcSubject     String            @unique
@@ -89,6 +95,7 @@ model Organization {
   customerProfiles CustomerProfile[]
   driverProfiles  DriverProfile[]
   deliveries      Delivery[]
+  trackingSessions TrackingSession[]
   auditLogs       AuditLog[]
   outboxEvents    OutboxEvent[]
 
@@ -162,6 +169,7 @@ model DriverProfile {
   user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   assignments     DeliveryAssignment[]
+  trackingSessions TrackingSession[]
   locations       LocationSample[]
 
   @@unique([userId, organizationId])
@@ -200,6 +208,7 @@ model Delivery {
   customer        CustomerProfile   @relation(fields: [customerId], references: [id])
   assignments     DeliveryAssignment[]
   events          DeliveryEvent[]
+  trackingSessions TrackingSession[]
   locations       LocationSample[]
 
   @@index([organizationId, status, createdAt])
@@ -239,8 +248,33 @@ model DeliveryEvent {
   @@index([deliveryId, createdAt])
 }
 
+model TrackingSession {
+  id              String                @id @default(uuid()) @db.Uuid
+  organizationId  String                @db.Uuid
+  deliveryId      String                @db.Uuid
+  driverId        String                @db.Uuid
+  status          TrackingSessionStatus @default(ACTIVE)
+  startedAt       DateTime              @default(now())
+  lastLocationAt  DateTime?
+  expiresAt       DateTime
+  closedAt        DateTime?
+  closeReason     String?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  organization    Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  delivery        Delivery              @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  driver          DriverProfile         @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  samples         LocationSample[]
+
+  @@index([deliveryId, status])
+  @@index([driverId, status])
+  @@index([organizationId, status])
+}
+
 model LocationSample {
   id              String            @id @default(uuid()) @db.Uuid
+  sessionId       String            @db.Uuid
   deliveryId      String            @db.Uuid
   driverId        String            @db.Uuid
   latitude        Decimal           @db.Decimal(9, 6)
@@ -251,9 +285,11 @@ model LocationSample {
   capturedAt      DateTime
   receivedAt      DateTime          @default(now())
 
+  session         TrackingSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   delivery        Delivery          @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
   driver          DriverProfile     @relation(fields: [driverId], references: [id], onDelete: Cascade)
 
+  @@index([sessionId, capturedAt])
   @@index([deliveryId, capturedAt])
   @@index([driverId, capturedAt])
 }

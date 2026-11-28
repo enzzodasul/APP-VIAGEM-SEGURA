@@ -7,22 +7,23 @@
 - **Autenticação OIDC**: verificação de JWT com `jose` e injeção explícita de `verifyIdToken` no Fastify (sem estado global mutável).
 - **Contexto de Organização e RBAC/ACL**: plugins `auth`, `org-context` e `acl` com `fastify-plugin` para aplicação global e leitura de `config.access` por rota.
 - **CRUD de Entregas (`/delivery`)**: criação, leitura, atualização e remoção com escopo obrigatório por `organizationId`, geração server-side de `trackingCode` e `securityPin`, e omissão de `securityPin` nas respostas.
-- **Suíte de Testes (Mocked DB + DI)**: 36 testes passando (`@viagem-segura/validators`: 4, `viagem-segura-api`: 32 cobrindo health, OIDC, RBAC, ciclo de vida, atribuição de motorista, rollback transacional, concorrência e isolamento multiempresa).
-- **Ciclo de Vida das Entregas (State Machine)**:
-  - Transições válidas (`CREATED` → `READY` → `DISPATCHED` → `IN_TRANSIT` → `DELIVERED`, além de `CANCELLED` e `DELIVERY_FAILED`).
-  - Registro atômico de `DeliveryEvent` em transação Prisma (`$transaction`) com guarda otimista de concorrência (`409 Conflict`).
-  - Associação segura de motorista (`DeliveryAssignment`) validando `Membership` `ACTIVE` (`DRIVER`) e `DriverProfile` aprovado na mesma organização; restrição de `DRIVER` apenas a entregas atribuídas e bloqueio de `CUSTOMER`.
+- **Suíte de Testes (Mocked DB + Socket.IO + DI)**: 42 testes passando + 1 suíte PostgreSQL preparada (`@viagem-segura/validators`: 4, `viagem-segura-api`: 38 passando + `postgres.integration.test.ts` aguardando Docker/PostgreSQL ativo).
+- **Fundação de Rastreamento GPS e Tempo Real**:
+  - Modelo `TrackingSession` + vínculo `LocationSample.sessionId` no Prisma.
+  - Endpoints `/tracking` (`start`, `locations`, `GET /deliveries/:deliveryId`, `close`) com ACL, rate limit de amostras (2s), anti-duplicação, validação temporal e ocultação de coordenadas em sessões encerradas.
+  - Encerramento automático transacional de sessões em `DELIVERED`, `CANCELLED`, `DELIVERY_FAILED` e troca/remoção de motorista.
+  - Gateway Socket.IO autenticado com rooms server-side por organização/entrega e testes reais de cliente/servidor.
+  - Infraestrutura isolada para PostgreSQL de testes (`infra/docker-compose.test.yml`, `.env.test.example`, `seed.test.ts`, `postgres.integration.test.ts`).
 
 ## Em Progresso / Próxima Etapa (IN PROGRESS / NEXT)
 
-- **Testes com Infraestrutura Real**:
-  - Testes de integração contra PostgreSQL/PostGIS real (Docker) e validação de migrations/concorrência real.
+- **Execução de Testes com PostgreSQL Real e Redis Adapter**:
+  - Subir `infra/docker-compose.test.yml` (bloqueado neste ambiente porque o daemon do Docker Desktop não estava iniciado) e executar `RUN_PG_INTEGRATION=true npm test`.
+  - Conectar adapter Redis do Socket.IO (`@socket.io/redis-adapter`) para escala horizontal e ligar `attachTrackingSocket` ao `server.ts`.
   - Testes OIDC com chaves RSA reais geradas via `jose`.
 - **Lint**: configurar ESLint no monorepo (atualmente não há script `lint` configurado).
 
 ## Planejado (TODO)
 
-- **Rastreamento GPS**: ingestão validada de `LocationSample` apenas para entregas atribuídas em estado ativo, com rate-limit e retenção definida.
-- **Tempo Real**: distribuição de eventos autorizados via Socket.IO + Redis adapter.
-- **Aplicações Cliente, Entregador e Admin**: integração completa dos apps `apps/customer`, `apps/driver` e `apps/admin` com a API.
-- **Observabilidade e Produção**: métricas, logs estruturados com correlação, CI/CD e hardening de deploy.
+- **Aplicações Cliente, Entregador e Admin**: integração completa dos apps `apps/customer`, `apps/driver` e `apps/admin` com a API e Socket.IO, incluindo permissões de localização mobile e mapas.
+- **Observabilidade, Retenção LGPD e Produção**: expurgo/anonimização agendada de `LocationSample`, métricas, CI/CD e hardening de deploy.

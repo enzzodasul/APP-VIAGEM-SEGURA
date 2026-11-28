@@ -6,6 +6,7 @@ import {
   Prisma,
   PrismaClient,
 } from "@prisma/client";
+import { closeTrackingSessionsForDelivery } from "../tracking/tracking.service.js";
 
 export class DeliveryDomainError extends Error {
   constructor(
@@ -263,6 +264,15 @@ export async function transitionDeliveryStatus(
       },
     });
 
+    if (TERMINAL_STATUSES.has(targetStatus)) {
+      await closeTrackingSessionsForDelivery(tx, {
+        deliveryId,
+        organizationId,
+        reason: `Delivery transitioned to ${targetStatus}`,
+        now,
+      });
+    }
+
     const updatedDelivery = await tx.delivery.findFirst({
       where: { id: deliveryId, organizationId },
       select: deliveryPublicSelect,
@@ -363,6 +373,14 @@ export async function assignDriverToDelivery(
       },
     });
 
+    // Close any active tracking session belonging to a replaced driver
+    await closeTrackingSessionsForDelivery(tx, {
+      deliveryId,
+      organizationId,
+      reason: "Driver assignment replaced",
+      now,
+    });
+
     const assignment = await tx.deliveryAssignment.create({
       data: {
         deliveryId,
@@ -443,6 +461,13 @@ export async function unassignDriverFromDelivery(
     if (cancelled.count === 0) {
       throw new DeliveryDomainError(404, "NOT_FOUND", "No active driver assignment found");
     }
+
+    await closeTrackingSessionsForDelivery(tx, {
+      deliveryId,
+      organizationId,
+      reason: "Driver unassigned",
+      now,
+    });
 
     const event = await tx.deliveryEvent.create({
       data: {

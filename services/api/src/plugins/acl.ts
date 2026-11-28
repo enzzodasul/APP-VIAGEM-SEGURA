@@ -25,6 +25,8 @@ const permissionMatrix: Record<MembershipRole, Array<{ resource: string; action:
     { resource: "delivery", action: "update" },
     { resource: "delivery", action: "delete" },
     { resource: "delivery", action: "assign" },
+    { resource: "tracking", action: "read" },
+    { resource: "tracking", action: "close" },
     { resource: "user", action: "read" },
     { resource: "user", action: "update" },
   ],
@@ -32,13 +34,20 @@ const permissionMatrix: Record<MembershipRole, Array<{ resource: string; action:
     { resource: "delivery", action: "read" },
     { resource: "delivery", action: "update" },
     { resource: "delivery", action: "assign" },
+    { resource: "tracking", action: "read" },
+    { resource: "tracking", action: "close" },
   ],
   DRIVER: [
     { resource: "delivery", action: "read" },
     { resource: "delivery", action: "update" },
+    { resource: "tracking", action: "start" },
+    { resource: "tracking", action: "write" },
+    { resource: "tracking", action: "read" },
+    { resource: "tracking", action: "close" },
   ],
   CUSTOMER: [
     { resource: "delivery", action: "read" },
+    { resource: "tracking", action: "read" },
   ],
 };
 

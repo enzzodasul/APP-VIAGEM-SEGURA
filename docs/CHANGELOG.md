@@ -5,6 +5,13 @@ Todas as alterações relevantes do projeto serão registradas neste arquivo.
 ## [Unreleased]
 
 ### Added
+- Modelo `TrackingSession`, enum `TrackingSessionStatus` e relacionamento `LocationSample.sessionId` no schema Prisma (`services/api/prisma/schema.prisma`).
+- Serviço e rotas de rastreamento GPS (`services/api/src/modules/tracking/tracking.service.ts` e `tracking.routes.ts`): início de sessão apenas para `DRIVER` atribuído em `IN_TRANSIT`, envio validado de amostras (limites geográficos, drift temporal, anti-duplicidade, frequência mínima de 2s), consulta segura pelo cliente (`isStale` e ocultação após encerramento) e fechamento administrativo.
+- Encerramento automático de `TrackingSession` integrado às transações de transição terminal e alteração/remoção de motorista em `delivery.lifecycle.ts`.
+- Gateway em tempo real Socket.IO (`services/api/src/realtime/tracking.socket.ts`) com autenticação OIDC, verificação de `Membership` `ACTIVE` e rooms controladas pelo servidor (`org:{orgId}:delivery:{deliveryId}`).
+- Infraestrutura isolada de testes PostgreSQL (`infra/docker-compose.test.yml`, `services/api/.env.test.example`, `services/api/prisma/seed.test.ts`, `services/api/tests/postgres.integration.test.ts`).
+- Suítes `tracking.gps.test.ts` e `tracking.socket.test.ts` (42 testes passando + 1 suíte PostgreSQL condicional).
+- ADR-007 em `docs/DECISIONS.md` e documentação de rastreamento/LGPD/tempo real.
 - Serviço de ciclo de vida e atribuição segura de motoristas (`services/api/src/modules/delivery/delivery.lifecycle.ts`) com máquina de estados, guarda otimista de concorrência (`409 Conflict`), transações atômicas (`Delivery` + `DeliveryEvent`) e isolamento `Serializable` na atribuição (`DeliveryAssignment`).
 - Endpoints de ciclo de vida e atribuição em `delivery.routes.ts`: `POST /delivery/:id/transition`, `GET /delivery/:id/events`, `POST /delivery/:id/assign`, `GET /delivery/:id/assignment`, `DELETE /delivery/:id/assignment`.
 - Permissão `delivery:assign` na matriz ACL (`ADMIN` e `DISPATCHER`, além de `OWNER`) e verificação de `MembershipStatus.ACTIVE` no `orgContextPlugin`.

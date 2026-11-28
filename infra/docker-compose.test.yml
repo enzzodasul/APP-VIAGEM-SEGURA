@@ -1,0 +1,17 @@
+services:
+  postgres-test:
+    image: postgis/postgis:16-3.4
+    container_name: viagem-segura-postgres-test
+    environment:
+      POSTGRES_DB: viagem_segura_test
+      POSTGRES_USER: app_test
+      POSTGRES_PASSWORD: test_only_password
+    ports:
+      - "5433:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app_test -d viagem_segura_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 10

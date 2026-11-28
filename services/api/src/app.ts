@@ -9,6 +9,7 @@ import { prismaPlugin } from "./plugins/prisma.js";
 import { redisPlugin } from "./plugins/redis.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
 import { deliveryRoutes } from "./modules/delivery/delivery.routes.js";
+import { trackingRoutes } from "./modules/tracking/tracking.routes.js";
 import { aclPlugin } from "./plugins/acl.js";
 
 export interface BuildAppOptions extends FastifyServerOptions {
@@ -81,6 +82,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   // Routes
   await app.register(healthRoutes, { prefix: "/health" });
   await app.register(deliveryRoutes, { prefix: "/delivery" });
+  await app.register(trackingRoutes, { prefix: "/tracking" });
 
   // Centralised error handler
   app.setErrorHandler((error: FastifyError, request, reply) => {

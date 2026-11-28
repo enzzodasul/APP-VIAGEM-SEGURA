@@ -10,9 +10,14 @@ A API (`services/api`) conta com a fundação de segurança, isolamento multiemp
 - **Contexto Organizacional (`services/api/src/plugins/orgContext.ts`)**: resolução do `organizationId` e `role` do usuário autenticado via `Membership` (suportando header `x-organization-id` quando aplicável).
 - **Autorização RBAC / ACL (`services/api/src/plugins/acl.ts`)**: matriz de permissões por papel (`OWNER`, `ADMIN`, `DISPATCHER`, `DRIVER`, `CUSTOMER`) lida a partir de `config.access` na definição de cada rota.
 - **CRUD e Ciclo de Vida de Entregas (`services/api/src/modules/delivery/`)**: endpoints `/delivery` (`GET /:id`, `POST /`, `PATCH /:id`, `DELETE /:id`, `POST /:id/transition`, `GET /:id/events`, `POST /:id/assign`, `GET /:id/assignment`, `DELETE /:id/assignment`), máquina de estados (`CREATED → READY → DISPATCHED → IN_TRANSIT → DELIVERED`, além de `CANCELLED` e `DELIVERY_FAILED`), atribuição segura via `DeliveryAssignment`, geração server-side de `trackingCode` e `securityPin` (PIN omitido das respostas), transações atômicas com `DeliveryEvent`, controle de concorrência otimista (`409 Conflict`) e isolamento obrigatório por `organizationId`.
+- **Rastreamento GPS e Tempo Real (`services/api/src/modules/tracking/`, `services/api/src/realtime/tracking.socket.ts`)**:
+  - Sessões de rastreamento (`TrackingSession`) iniciadas apenas por `DRIVER` aprovado e atribuído (`ACCEPTED`) com entrega `IN_TRANSIT`, com expiração por inatividade (30 min) e encerramento automático transacional ao concluir/cancelar/falhar/desatribuir.
+  - Ingestão de amostras (`LocationSample`) com validação de coordenadas, janela temporal de `capturedAt`, supressão de duplicatas (`409`) e limite de frequência mínimo de 2s (`429`).
+  - Consulta pelo cliente (`GET /tracking/deliveries/:deliveryId`) restrita ao titular, ocultando coordenadas após encerramento/expiração e sinalizando `isStale`.
+  - Gateway Socket.IO autenticado por OIDC + `Membership` ativa e rooms derivadas exclusivamente pelo servidor (`org:{orgId}:delivery:{deliveryId}`).
 - **Observabilidade e Segurança base**: Helmet, CORS, Rate Limit, endpoints `/health`, `/health/live` e `/health/ready`, além de `Prisma` e `Redis` opcionais por configuração.
 
-> **Nota:** Os testes automatizados atuais executam contra Fastify real (`fastify.inject`) utilizando mocks em memória para Prisma e verificador OIDC injetado por instância. Testes contra PostgreSQL/PostGIS real e provedor OIDC externo dependem de infraestrutura ativa.
+> **Nota:** Os testes automatizados atuais (43 testes executados: 4 validators + 39 API com mocks em memória e Socket.IO local) passam sem banco ativo. A suíte de integração contra PostgreSQL real ([postgres.integration.test.ts](services/api/tests/postgres.integration.test.ts)) e o ambiente isolado ([docker-compose.test.yml](infra/docker-compose.test.yml)) estão preparados, mas não puderam ser executados neste ambiente porque o daemon do Docker Desktop não estava ativo.
 
 ## Arquitetura do Monorepo
 

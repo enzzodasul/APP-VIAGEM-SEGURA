@@ -39,7 +39,24 @@ A ordem dos plugins globais em `services/api/src/app.ts` é:
 - `GET /delivery/:id/events`: histórico cronológico de eventos da entrega.
 - `POST /delivery/:id/assign`, `GET /delivery/:id/assignment`, `DELETE /delivery/:id/assignment`: atribuição/consulta/remoção de motorista (`DRIVER` ativo e aprovado na mesma organização).
 
-## 6. Comandos úteis
+## 6. Endpoints de Rastreamento (`/tracking`) e Tempo Real
+
+- `POST /tracking/deliveries/:deliveryId/start`: inicia sessão (apenas `DRIVER` aprovado com atribuição `ACCEPTED` e entrega `IN_TRANSIT`).
+- `POST /tracking/sessions/:sessionId/locations`: registra amostra GPS (intervalo mínimo 2s, janela `capturedAt` de 5min passado / 30s futuro, anti-duplicidade).
+- `GET /tracking/deliveries/:deliveryId`: consulta posição atual (cliente titular, motorista atribuído ou gestão da org); oculta coordenadas quando sessão está `CLOSED`/`EXPIRED`.
+- `POST /tracking/sessions/:sessionId/close`: encerra sessão manualmente.
+- Socket.IO (`services/api/src/realtime/tracking.socket.ts`): eventos `tracking:subscribe` (`{ deliveryId }`) e `tracking:location`, emitindo `tracking:update` e `tracking:closed` apenas na room autorizada pelo servidor.
+
+## 7. Testes com PostgreSQL Isolado
+
+```bash
+docker compose -f infra/docker-compose.test.yml up -d
+$env:TEST_DATABASE_URL="postgresql://app_test:test_only_password@localhost:5433/viagem_segura_test"
+npx prisma db push --schema=services/api/prisma/schema.prisma
+$env:RUN_PG_INTEGRATION="true"; npm test
+```
+
+## 8. Comandos úteis
 
 ```bash
 # Validar schema Prisma (requer DATABASE_URL definida no ambiente)

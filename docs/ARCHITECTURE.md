@@ -59,3 +59,11 @@ Provedor de identidade OIDC gerenciado; Google e Apple configurados no provedor.
 - Toda transição executa atualização condicional (`where: { id, organizationId, status: currentStatus }`) e cria `DeliveryEvent` na mesma transação Prisma.
 - `DRIVER` só pode transicionar entregas com `DeliveryAssignment` `ACCEPTED` vinculada ao seu `DriverProfile` aprovado na mesma organização.
 - `securityPin` nunca é retornado nas projeções públicas (`deliveryPublicSelect`).
+
+## 10. Rastreamento GPS, Privacidade (LGPD) e Tempo Real
+- **Início da coleta**: apenas `DRIVER` autenticado, com `Membership` `ACTIVE` e `DriverProfile` aprovado e `DeliveryAssignment` `ACCEPTED`, pode iniciar `TrackingSession` quando a entrega está `IN_TRANSIT`.
+- **Ingestão**: valida limites geográficos, drift de `capturedAt` (máx. 5 min passado / 30 s futuro), duplicidade (`409`) e intervalo mínimo de 2 s (`429`), usando `receivedAt` do servidor como referência.
+- **Consulta pelo cliente**: verifica titularidade (`CustomerProfile`) e `organizationId`; retorna apenas última posição válida, horário, precisão e indicador `isStale` (> 2 min). Sessões encerradas/expiradas ocultam coordenadas em tempo real.
+- **Encerramento automático**: transições para `DELIVERED`, `CANCELLED` ou `DELIVERY_FAILED`, bem como remoção/substituição de motorista, encerram `TrackingSession` na mesma transação Prisma. Expiração por inatividade: 30 minutos.
+- **Tempo real (`Socket.IO`)**: middleware valida OIDC + `Membership` `ACTIVE`; inscrição (`tracking:subscribe`) verifica titularidade/atribuição e vincula à room `org:{orgId}:delivery:{deliveryId}` gerada pelo servidor; `emitTrackingClosed` notifica e remove sockets ao encerrar.
+- **Minimização e retenção**: coordenadas não são emitidas em logs HTTP; política definitiva de retenção/anonimização pós-entrega aguarda definição jurídica/comercial.
