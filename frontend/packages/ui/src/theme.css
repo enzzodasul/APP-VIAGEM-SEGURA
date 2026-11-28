@@ -1,0 +1,31 @@
+/* Design System – CSS Variables */
+:root {
+  /* Colors */
+  --color-deep-green: #073B35;
+  --color-emerald-green: #087F70;
+  --color-soft-green: #12A88A;
+  --color-white: #FFFFFF;
+  --color-gray-light: #F5F7F5;
+  --color-gray-medium: #DDE2E0;
+  --color-gray-dark: #697773;
+  --color-graphite: #172522;
+  --color-amber: #E9A23B; /* alerts */
+  --color-error-red: #D94A4A; /* errors */
+
+  /* Spacing */
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+
+  /* Border radius */
+  --radius-4: 4px;
+  --radius-8: 8px;
+  --radius-12: 12px;
+
+  /* Shadows */
+  --shadow-elevation-low: 0 1px 3px rgba(0,0,0,0.1);
+  --shadow-elevation-medium: 0 4px 6px rgba(0,0,0,0.15);
+}
