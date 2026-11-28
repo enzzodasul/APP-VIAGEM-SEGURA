@@ -42,9 +42,9 @@ App-ViagemSegura/
 
 ## Estado Atual
 
-- **Back-end (`backend/`)**: autenticação OIDC (`jose`), contexto organizacional (`Membership`), RBAC/ACL, CRUD de entregas, máquina de estados com eventos atômicos (`DeliveryEvent`), atribuição segura (`DeliveryAssignment`), rastreamento GPS (`TrackingSession` + `LocationSample`) e gateway Socket.IO.
-- **Front-end Web (`frontend/apps/web/`)**: estrutura base Vite + React + TypeScript configurada com proxy para a API (`4000`), tokens CSS preparados para Figma e mapa de rotas planejadas.
-- **Testes**: 43 testes no monorepo (`@viagem-segura/validators`: 4, `viagem-segura-api`: 38 passando com mocks em memória + 1 suíte PostgreSQL real condicional em `backend/tests/postgres.integration.test.ts`).
+- **Back-end (`backend/`)**: autenticação OIDC (`jose`), endpoint `GET /me`, contexto organizacional (`Membership`), RBAC/ACL, listagem e CRUD de entregas (`GET /delivery`, `GET /:id`, `POST`, `PATCH`, `DELETE`), máquina de estados com eventos atômicos (`DeliveryEvent`), atribuição segura (`DeliveryAssignment`), rastreamento GPS (`TrackingSession` + `LocationSample`) e gateway Socket.IO.
+- **Front-end Web (`frontend/apps/web/`)**: painel operacional React + Vite + TypeScript integrado à API via `@viagem-segura/api-client` (`Login`, `Dashboard`, `Entregas`, `Detalhes da Entrega` com transição de status, atribuição e rastreamento), componentes base de Design System e tokens CSS para Figma.
+- **Testes**: 48 testes no monorepo (`viagem-segura-api`: 40 passando + 1 suíte PostgreSQL condicional; `@viagem-segura/api-client`: 3 passando; `@viagem-segura/validators`: 4 passando).
 
 ## Comandos da Raiz
 

@@ -1,18 +1,118 @@
-import { APP_ROUTES } from "./routes/routes";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import type { MembershipRole } from "@viagem-segura/types";
+import { AuthProvider, useAuth } from "./contexts/AuthContext";
+import { AppLayout } from "./layouts/AppLayout";
+import { LoginPage } from "./pages/LoginPage";
+import { DashboardPage } from "./pages/DashboardPage";
+import { DeliveriesPage } from "./pages/DeliveriesPage";
+import { DeliveryDetailPage } from "./pages/DeliveryDetailPage";
+import { ModulePlaceholderPage } from "./pages/ModulePlaceholderPage";
+import { ErrorState } from "./components/ui";
+import { MembershipRole as Role } from "@viagem-segura/types";
+
+function ProtectedRoute({
+  allowedRoles,
+  children,
+}: {
+  allowedRoles: MembershipRole[];
+  children: React.ReactNode;
+}) {
+  const { session, hasRole } = useAuth();
+  if (!session) {
+    return <Navigate to="/login" replace />;
+  }
+  if (!hasRole(allowedRoles)) {
+    return <ErrorState message="Acesso negado (403): seu papel na organização não possui permissão para esta tela." />;
+  }
+  return <>{children}</>;
+}
+
+const OPS_ROLES: MembershipRole[] = [Role.OWNER, Role.ADMIN, Role.DISPATCHER];
+const ADMIN_ROLES: MembershipRole[] = [Role.OWNER, Role.ADMIN];
 
 export function App() {
   return (
-    <main style={{ maxWidth: 880, margin: "40px auto", padding: "0 20px" }}>
-      <h1>Viagem Segura — Painel Web</h1>
-      <p>Estrutura base preparada para integração com Figma e API Fastify.</p>
-      <h2>Rotas planejadas</h2>
-      <ul>
-        {APP_ROUTES.map((route) => (
-          <li key={route.path}>
-            <code>{route.path}</code> — {route.label}
-          </li>
-        ))}
-      </ul>
-    </main>
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route element={<AppLayout />}>
+            <Route
+              path="/dashboard"
+              element={
+                <ProtectedRoute allowedRoles={OPS_ROLES}>
+                  <DashboardPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/deliveries"
+              element={
+                <ProtectedRoute allowedRoles={OPS_ROLES}>
+                  <DeliveriesPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/deliveries/:id"
+              element={
+                <ProtectedRoute allowedRoles={OPS_ROLES}>
+                  <DeliveryDetailPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/drivers"
+              element={
+                <ProtectedRoute allowedRoles={OPS_ROLES}>
+                  <ModulePlaceholderPage title="Gestão de Motoristas" backendDependency="GET/POST /drivers (listagem e aprovação de DriverProfile)" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/assignments"
+              element={
+                <ProtectedRoute allowedRoles={OPS_ROLES}>
+                  <ModulePlaceholderPage title="Atribuições" backendDependency="GET /assignments (visão consolidada; atribuição individual já disponível em Detalhes da Entrega)" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/tracking"
+              element={
+                <ProtectedRoute allowedRoles={OPS_ROLES}>
+                  <ModulePlaceholderPage title="Rastreamento Global" backendDependency="GET /tracking/sessions (visão por entrega já disponível em Detalhes da Entrega)" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/customers"
+              element={
+                <ProtectedRoute allowedRoles={ADMIN_ROLES}>
+                  <ModulePlaceholderPage title="Gestão de Clientes" backendDependency="GET /customers (listagem de CustomerProfile)" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/reports"
+              element={
+                <ProtectedRoute allowedRoles={ADMIN_ROLES}>
+                  <ModulePlaceholderPage title="Relatórios" backendDependency="GET /reports/deliveries (agregações operacionais)" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/settings"
+              element={
+                <ProtectedRoute allowedRoles={ADMIN_ROLES}>
+                  <ModulePlaceholderPage title="Configurações da Organização" backendDependency="GET/PATCH /organization/settings" />
+                </ProtectedRoute>
+              }
+            />
+          </Route>
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
   );
 }

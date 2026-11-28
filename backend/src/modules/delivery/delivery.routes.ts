@@ -50,6 +50,52 @@ function handleDomainError(err: unknown, reply: FastifyReply) {
 }
 
 export const deliveryRoutes: FastifyPluginAsync = async (fastify) => {
+  // ---------- LIST (GET /) ----------
+  fastify.get<{ Querystring: { status?: string; limit?: string; offset?: string } }>(
+    "/",
+    { config: { access: { resource: "delivery", action: "read" } } },
+    async (request, reply) => {
+      const org = request.org;
+      const user = request.user;
+      if (!org || !user) {
+        return reply.code(401).send({ error: "UNAUTHORIZED", message: "Missing auth or org context" });
+      }
+
+      const where: Record<string, unknown> = { organizationId: org.id };
+      if (request.query.status) {
+        const validStatus = Object.values(DeliveryStatus).includes(request.query.status as DeliveryStatus);
+        if (!validStatus) {
+          return reply.code(400).send({ error: "BAD_REQUEST", message: "Invalid status filter" });
+        }
+        where.status = request.query.status;
+      }
+
+      if (org.role === MembershipRole.CUSTOMER && fastify.prisma.customerProfile) {
+        const customerProfile = await fastify.prisma.customerProfile.findUnique({
+          where: { userId_organizationId: { userId: user.sub, organizationId: org.id } },
+          select: { id: true },
+        });
+        if (!customerProfile) {
+          return reply.code(200).send({ deliveries: [], total: 0 });
+        }
+        where.customerId = customerProfile.id;
+      }
+
+      const take = Math.min(Math.max(Number(request.query.limit) || 50, 1), 100);
+      const skip = Math.max(Number(request.query.offset) || 0, 0);
+
+      const deliveries = await fastify.prisma.delivery.findMany({
+        where,
+        select: deliveryPublicSelect,
+        orderBy: { createdAt: "desc" },
+        take,
+        skip,
+      });
+
+      return reply.code(200).send({ deliveries, total: deliveries.length });
+    },
+  );
+
   // ---------- READ (GET /:id) ----------
   fastify.get<{ Params: { id: string } }>(
     "/:id",

@@ -7,7 +7,12 @@
 - **Autenticação OIDC**: verificação de JWT com `jose` e injeção explícita de `verifyIdToken` no Fastify (sem estado global mutável).
 - **Contexto de Organização e RBAC/ACL**: plugins `auth`, `org-context` e `acl` com `fastify-plugin` para aplicação global e leitura de `config.access` por rota.
 - **CRUD de Entregas (`/delivery`)**: criação, leitura, atualização e remoção com escopo obrigatório por `organizationId`, geração server-side de `trackingCode` e `securityPin`, e omissão de `securityPin` nas respostas.
-- **Suíte de Testes (Mocked DB + Socket.IO + DI)**: 42 testes passando + 1 suíte PostgreSQL preparada (`@viagem-segura/validators`: 4, `viagem-segura-api`: 38 passando + `postgres.integration.test.ts` aguardando Docker/PostgreSQL ativo).
+- **Suíte de Testes (Mocked DB + Socket.IO + API Client + DI)**: 47 testes passando + 1 suíte PostgreSQL preparada (`viagem-segura-api`: 40 passando + `postgres.integration.test.ts` condicional; `@viagem-segura/api-client`: 3; `@viagem-segura/validators`: 4).
+- **Cliente API Tipado (`frontend/packages/api-client`)**: wrapper HTTP com base URL configurável, token em memória, tratamento de 401 (`onUnauthorized`) e respostas inválidas.
+- **Painel Web (`frontend/apps/web`)**:
+  - Layout com `Sidebar`, `Header`, proteção de rotas por role e Design System base (`Button`, `Input`, `Select`, `Modal`, `Table`, `Badge`, `Card`, `Loading`, `EmptyState`, `ErrorState`).
+  - Telas integradas à API real: `Login` (`GET /me`), `Dashboard` (`GET /health` + `GET /delivery`), `Entregas` (`GET /delivery` + `POST /delivery`) e `Detalhes da Entrega` (`GET /delivery/:id`, eventos, atribuição, transições e rastreamento).
+  - Módulos futuros (`Motoristas`, `Clientes`, `Relatórios`, `Configurações`, visão global de `Atribuições` e `Rastreamento`) com dependência de endpoint registrada explicitamente, sem dados fictícios.
 - **Fundação de Rastreamento GPS e Tempo Real**:
   - Modelo `TrackingSession` + vínculo `LocationSample.sessionId` no Prisma.
   - Endpoints `/tracking` (`start`, `locations`, `GET /deliveries/:deliveryId`, `close`) com ACL, rate limit de amostras (2s), anti-duplicação, validação temporal e ocultação de coordenadas em sessões encerradas.

@@ -4,6 +4,11 @@ Todas as alterações relevantes do projeto serão registradas neste arquivo.
 
 ## [Unreleased]
 
+### Added
+- Endpoints `GET /delivery` (listagem paginada e filtrável por status com escopo por `organizationId` e `customerId` para `CUSTOMER`, sem `securityPin`) e `GET /me` (contexto autenticado do usuário e organização).
+- Pacote `@viagem-segura/api-client` (`frontend/packages/api-client/`) com tipagem completa, callback de sessão expirada (401) e testes unitários.
+- Painel Web (`frontend/apps/web/`): Design System base (`Button`, `Input`, `Select`, `Modal`, `Table`, `Badge`, `Card`, `Loading`, `EmptyState`, `ErrorState`), `AuthContext` com token em memória, layout (`Sidebar`, `Header`), `LoginPage`, `DashboardPage`, `DeliveriesPage` e `DeliveryDetailPage` integradas à API real.
+
 ### Changed
 - Reorganização do monorepo para separação clara entre `backend/` (ex-`services/api`) e `frontend/` (`frontend/apps/web`, `frontend/apps/driver`, `frontend/apps/customer`, `frontend/packages/shared-types`, `frontend/packages/shared-validation`, `frontend/packages/api-client`, `frontend/packages/ui`).
 - Estrutura base Vite + React + TypeScript criada em `frontend/apps/web/` com proxy para API (`4000`), tokens iniciais de Design System para Figma e mapa de rotas.

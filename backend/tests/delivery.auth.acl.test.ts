@@ -74,6 +74,25 @@ function addMembership(userId: string, orgId: string, role: string) {
 function createMockPrisma() {
   return {
     delivery: {
+      findMany: async ({ where, select, take = 50, skip = 0 }: any) => {
+        const filtered = deliveries
+          .filter((d) => {
+            if (where.organizationId && d.organizationId !== where.organizationId) return false;
+            if (where.status && d.status !== where.status) return false;
+            if (where.customerId && d.customerId !== where.customerId) return false;
+            return true;
+          })
+          .slice(skip, skip + take);
+        if (!select) return filtered;
+        return filtered.map((d) => {
+          const result: Record<string, unknown> = {};
+          for (const key of Object.keys(select)) {
+            if (select[key] && key in d) result[key] = d[key as keyof Delivery];
+          }
+          return result;
+        });
+      },
+
       findFirst: async ({ where, select }: any) => {
         const d = deliveries.find(
           (d) => d.id === where.id && d.organizationId === where.organizationId,
@@ -391,5 +410,40 @@ describe("Delivery routes – auth, ACL & multi-tenant", () => {
       headers: { authorization: "Bearer valid-token" },
     });
     assert.equal(res.statusCode, 404);
+  });
+
+  test("GET /delivery – lists only org-scoped deliveries without securityPin", async () => {
+    addMembership("admin-1", "org-a", "ADMIN");
+    addDelivery({ id: "del-a1", organizationId: "org-a", customerId: "cust-1", status: "CREATED" });
+    addDelivery({ id: "del-a2", organizationId: "org-a", customerId: "cust-1", status: "READY" });
+    addDelivery({ id: "del-b1", organizationId: "org-b", customerId: "cust-2", status: "CREATED" });
+
+    await setupApp({ sub: "admin-1", org: "org-a" });
+    const res = await app.inject({
+      method: "GET",
+      url: "/delivery?status=READY",
+      headers: { authorization: "Bearer valid-token" },
+    });
+    assert.equal(res.statusCode, 200);
+    const body = JSON.parse(res.body);
+    assert.equal(body.deliveries.length, 1);
+    assert.equal(body.deliveries[0].id, "del-a2");
+    assert.equal(body.deliveries[0].securityPin, undefined);
+  });
+
+  test("GET /me – returns authenticated user and active org context", async () => {
+    addMembership("admin-1", "org-a", "ADMIN");
+    await setupApp({ sub: "admin-1", org: "org-a", email: "admin@org-a.test" });
+
+    const res = await app.inject({
+      method: "GET",
+      url: "/me",
+      headers: { authorization: "Bearer valid-token" },
+    });
+    assert.equal(res.statusCode, 200);
+    const body = JSON.parse(res.body);
+    assert.equal(body.user.sub, "admin-1");
+    assert.equal(body.org.id, "org-a");
+    assert.equal(body.org.role, "ADMIN");
   });
 });

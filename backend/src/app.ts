@@ -84,6 +84,21 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(deliveryRoutes, { prefix: "/delivery" });
   await app.register(trackingRoutes, { prefix: "/tracking" });
 
+  // Authenticated session context endpoint
+  app.get("/me", async (request, reply) => {
+    if (!request.user || !request.org) {
+      return reply.code(401).send({ error: "UNAUTHORIZED", message: "Missing authentication context" });
+    }
+    return reply.code(200).send({
+      user: {
+        sub: request.user.sub,
+        email: request.user.email ?? null,
+        emailVerified: request.user.email_verified ?? false,
+      },
+      org: request.org,
+    });
+  });
+
   // Centralised error handler
   app.setErrorHandler((error: FastifyError, request, reply) => {
     request.log.error({ err: error }, "Falha no processamento da requisição");

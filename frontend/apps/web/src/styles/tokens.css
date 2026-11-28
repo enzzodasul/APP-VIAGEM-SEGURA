@@ -1,18 +1,150 @@
-/* Base Design System Tokens — preparados para sincronização com Figma */
+/* Design System Tokens — preparados para sincronização com Figma */
 :root {
   --vs-color-bg: #f8fafc;
   --vs-color-surface: #ffffff;
+  --vs-color-surface-muted: #f1f5f9;
   --vs-color-text: #0f172a;
   --vs-color-muted: #64748b;
   --vs-color-primary: #0f766e;
+  --vs-color-primary-hover: #0d9488;
+  --vs-color-danger: #b91c1c;
+  --vs-color-warning: #b45309;
+  --vs-color-success: #15803d;
   --vs-color-border: #e2e8f0;
+  --vs-radius-sm: 6px;
   --vs-radius-md: 8px;
+  --vs-radius-lg: 12px;
+  --vs-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
   --vs-font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
+
+*, *::before, *::after { box-sizing: border-box; }
 
 body {
   margin: 0;
   font-family: var(--vs-font-sans);
   background: var(--vs-color-bg);
   color: var(--vs-color-text);
+  line-height: 1.5;
+}
+
+.vs-shell { display: flex; min-height: 100vh; }
+.vs-sidebar {
+  width: 248px;
+  background: var(--vs-color-surface);
+  border-right: 1px solid var(--vs-color-border);
+  padding: 20px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.vs-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.vs-header {
+  height: 60px;
+  background: var(--vs-color-surface);
+  border-bottom: 1px solid var(--vs-color-border);
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.vs-content { padding: 24px; max-width: 1200px; width: 100%; margin: 0 auto; }
+
+.vs-nav-link {
+  display: flex;
+  align-items: center;
+  padding: 9px 12px;
+  border-radius: var(--vs-radius-sm);
+  color: var(--vs-color-text);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+}
+.vs-nav-link:hover { background: var(--vs-color-surface-muted); }
+.vs-nav-link.active { background: #ccfbf1; color: var(--vs-color-primary); font-weight: 600; }
+
+.vs-card {
+  background: var(--vs-color-surface);
+  border: 1px solid var(--vs-color-border);
+  border-radius: var(--vs-radius-lg);
+  padding: 20px;
+  box-shadow: var(--vs-shadow-sm);
+}
+
+.vs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: var(--vs-radius-sm);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease;
+}
+.vs-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.vs-btn-primary { background: var(--vs-color-primary); color: #fff; }
+.vs-btn-primary:hover:not(:disabled) { background: var(--vs-color-primary-hover); }
+.vs-btn-secondary { background: var(--vs-color-surface); color: var(--vs-color-text); border-color: var(--vs-color-border); }
+.vs-btn-danger { background: var(--vs-color-danger); color: #fff; }
+
+.vs-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.vs-label { font-size: 13px; font-weight: 600; color: var(--vs-color-text); }
+.vs-input, .vs-select {
+  padding: 9px 12px;
+  border: 1px solid var(--vs-color-border);
+  border-radius: var(--vs-radius-sm);
+  font-size: 14px;
+  background: var(--vs-color-surface);
+  color: var(--vs-color-text);
+}
+
+.vs-table-wrap { overflow-x: auto; }
+.vs-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.vs-table th, .vs-table td {
+  text-align: left;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--vs-color-border);
+}
+.vs-table th { color: var(--vs-color-muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
+
+.vs-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--vs-color-surface-muted);
+}
+.vs-badge-success { background: #dcfce7; color: var(--vs-color-success); }
+.vs-badge-warning { background: #fef3c7; color: var(--vs-color-warning); }
+.vs-badge-danger { background: #fee2e2; color: var(--vs-color-danger); }
+.vs-badge-info { background: #ccfbf1; color: var(--vs-color-primary); }
+
+.vs-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 50;
+}
+.vs-modal {
+  background: var(--vs-color-surface);
+  border-radius: var(--vs-radius-lg);
+  max-width: 520px;
+  width: 100%;
+  padding: 24px;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+@media (max-width: 768px) {
+  .vs-shell { flex-direction: column; }
+  .vs-sidebar { width: 100%; border-right: none; border-bottom: 1px solid var(--vs-color-border); flex-direction: row; flex-wrap: wrap; }
 }
