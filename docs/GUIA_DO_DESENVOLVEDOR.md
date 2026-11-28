@@ -1,72 +1,95 @@
-# Guia do Desenvolvedor — Viagem Segura
+# Guia do Desenvolvedor (Passo a Passo) — Viagem Segura
 
-## 1. Estrutura e Workspaces
+## 1. Onde fica cada parte do projeto
 
-O repositório utiliza npm workspaces:
-- `packages/types`: interfaces e enums compartilhados.
-- `packages/validators`: schemas Zod e testes unitários.
-- `services/api`: API Fastify + Prisma + Redis.
-- `apps/customer`, `apps/driver`, `apps/admin`: aplicações front-end/mobile.
+- **Back-end (API Fastify + Prisma + Socket.IO)**: pasta `backend/`
+- **Front-end Web (Painel React + Vite)**: pasta `frontend/apps/web/`
+- **Aplicativos Mobile (planejados em Expo/React Native)**:
+  - Entregador: `frontend/apps/driver/`
+  - Cliente: `frontend/apps/customer/`
+- **Pacotes compartilhados**: `frontend/packages/shared-types/` (`@viagem-segura/types`) e `frontend/packages/shared-validation/` (`@viagem-segura/validators`).
+- **Infraestrutura local (PostgreSQL/PostGIS + Redis)**: pasta `infra/`.
 
-## 2. Variáveis de Ambiente
+## 2. Como abrir no VS Code
 
-Copie os exemplos de `.env.example` quando for rodar com serviços externos. Em ambiente de testes unitários/HTTP com mocks (`enablePrisma: false`, `enableRedis: false`), não é necessário banco ou Redis ativos.
+1. Abra o VS Code.
+2. Clique em **File → Open Folder...** e selecione a pasta raiz `App-ViagemSegura`.
+3. Na primeira vez, abra o terminal integrado (`Ctrl + '`) na raiz e execute:
+   ```bash
+   npm install
+   npm run prisma:generate
+   ```
 
-Principais variáveis da API (`services/api/src/config/env.ts`):
-- `DATABASE_URL`: string de conexão PostgreSQL.
-- `REDIS_URL`: string de conexão Redis.
-- `OIDC_ISSUER`, `OIDC_JWKS_URI`, `OIDC_AUDIENCE`: configuração do provedor OIDC.
+## 3. Como iniciar PostgreSQL e Redis (Docker)
 
-## 3. Pipeline de Segurança da API
+Certifique-se de que o **Docker Desktop** esteja aberto e rodando, depois execute na raiz:
 
-A ordem dos plugins globais em `services/api/src/app.ts` é:
-1. `helmet`, `cors`, `rateLimit`
-2. `prisma` e `redis` (quando habilitados)
-3. `authPlugin` (`fastify-plugin`): valida o token `Authorization: Bearer <token>` via `fastify.verifyIdToken(token)` e popula `request.user`.
-4. `orgContextPlugin` (`fastify-plugin`, depende de `auth`): consulta `Membership` do usuário (respeitando `x-organization-id` quando informado) e popula `request.org = { id, role }`.
-5. `aclPlugin` (`fastify-plugin`, depende de `auth` e `org-context`): lê `request.routeOptions.config.access` e valida `request.org.role` contra a matriz de permissões.
+```bash
+docker compose -f infra/docker-compose.yml up -d
+```
 
-## 4. Como escrever testes de rotas protegidas
+Portas padrão:
+- PostgreSQL (PostGIS): `localhost:5432` (banco `viagem_segura`, usuário `app`)
+- Redis: `localhost:6379`
 
-- Utilize `buildApp({ enablePrisma: false, enableRedis: false, verifyIdToken })` injetando um verificador por instância de teste — nunca utilize estado global compartilhado.
-- Forneça um mock de `prisma` compatível com o schema real (respeitando `where`, `select`, `updateMany` e `deleteMany` com `organizationId`).
-- Sempre teste os cenários: sem token (`401`), token inválido (`401`), sem membership (`403`), papel sem permissão (`403`), mesma organização (`200`/`201`/`204`) e outra organização (`404`).
+Para aplicar o schema no banco local pela primeira vez:
+```bash
+npx prisma db push --schema=backend/prisma/schema.prisma
+```
 
-## 5. Endpoints de Entrega (`/delivery`)
+## 4. Variáveis de ambiente
 
-- `GET /delivery/:id`, `POST /delivery`, `PATCH /delivery/:id`, `DELETE /delivery/:id`: CRUD com escopo por `organizationId` e omissão de `securityPin`.
-- `POST /delivery/:id/transition`: transição atômica de status (`DeliveryStatus`) + criação de `DeliveryEvent` com guarda otimista (`409 Conflict`).
-- `GET /delivery/:id/events`: histórico cronológico de eventos da entrega.
-- `POST /delivery/:id/assign`, `GET /delivery/:id/assignment`, `DELETE /delivery/:id/assignment`: atribuição/consulta/remoção de motorista (`DRIVER` ativo e aprovado na mesma organização).
+- No **back-end**: copie `backend/.env.example` para `backend/.env` e ajuste se necessário (`PORT=4000`, `DATABASE_URL`, `REDIS_URL`, `OIDC_*`).
+- No **front-end web**: copie `frontend/apps/web/.env.example` para `frontend/apps/web/.env` (`VITE_API_URL=http://localhost:4000`).
 
-## 6. Endpoints de Rastreamento (`/tracking`) e Tempo Real
+## 5. Como trabalhar nos dois projetos simultaneamente (2 terminais)
 
-- `POST /tracking/deliveries/:deliveryId/start`: inicia sessão (apenas `DRIVER` aprovado com atribuição `ACCEPTED` e entrega `IN_TRANSIT`).
-- `POST /tracking/sessions/:sessionId/locations`: registra amostra GPS (intervalo mínimo 2s, janela `capturedAt` de 5min passado / 30s futuro, anti-duplicidade).
-- `GET /tracking/deliveries/:deliveryId`: consulta posição atual (cliente titular, motorista atribuído ou gestão da org); oculta coordenadas quando sessão está `CLOSED`/`EXPIRED`.
-- `POST /tracking/sessions/:sessionId/close`: encerra sessão manualmente.
-- Socket.IO (`services/api/src/realtime/tracking.socket.ts`): eventos `tracking:subscribe` (`{ deliveryId }`) e `tracking:location`, emitindo `tracking:update` e `tracking:closed` apenas na room autorizada pelo servidor.
+No VS Code, abra **dois terminais separados** (clique no ícone `+` no painel de terminal):
 
-## 7. Testes com PostgreSQL Isolado
+**Terminal 1 — Iniciar o Back-end (porta `4000`):**
+```bash
+cd backend
+npm run dev
+```
+
+**Terminal 2 — Iniciar o Front-end Web (porta `5173`):**
+```bash
+cd frontend/apps/web
+npm run dev
+```
+
+*(Opcional)* Também é possível iniciar a partir da raiz usando `npm run dev:backend` e `npm run dev:web`.
+
+## 6. Como acessar a aplicação
+
+- **Painel Web**: abra o navegador em `http://localhost:5173`
+- **Health Check da API**: `http://localhost:4000/health`
+
+O servidor Vite em `5173` já possui proxy configurado para `/health`, `/delivery`, `/tracking` e `/socket.io` apontando para `http://localhost:4000`.
+
+## 7. Como encerrar os servidores
+
+- Em cada terminal (Terminal 1 e Terminal 2), pressione `Ctrl + C`.
+- Para parar os containers do PostgreSQL e Redis:
+  ```bash
+  docker compose -f infra/docker-compose.yml down
+  ```
+
+## 8. Como executar os testes e validações
+
+Na pasta raiz `App-ViagemSegura`:
+
+```bash
+npm run typecheck
+npm run build
+npm test
+```
+
+Para rodar também o teste de integração com **PostgreSQL real** (em banco isolado na porta `5433`):
 
 ```bash
 docker compose -f infra/docker-compose.test.yml up -d
 $env:TEST_DATABASE_URL="postgresql://app_test:test_only_password@localhost:5433/viagem_segura_test"
-npx prisma db push --schema=services/api/prisma/schema.prisma
+npx prisma db push --schema=backend/prisma/schema.prisma
 $env:RUN_PG_INTEGRATION="true"; npm test
-```
-
-## 8. Comandos úteis
-
-```bash
-# Validar schema Prisma (requer DATABASE_URL definida no ambiente)
-npx prisma validate --schema=services/api/prisma/schema.prisma
-
-# Gerar Prisma Client
-npm run prisma:generate --workspace=services/api
-
-# Typecheck, build e testes
-npm run typecheck
-npm run build
-npm test
 ```

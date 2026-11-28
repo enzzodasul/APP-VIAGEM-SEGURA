@@ -4,6 +4,11 @@ Todas as alterações relevantes do projeto serão registradas neste arquivo.
 
 ## [Unreleased]
 
+### Changed
+- Reorganização do monorepo para separação clara entre `backend/` (ex-`services/api`) e `frontend/` (`frontend/apps/web`, `frontend/apps/driver`, `frontend/apps/customer`, `frontend/packages/shared-types`, `frontend/packages/shared-validation`, `frontend/packages/api-client`, `frontend/packages/ui`).
+- Estrutura base Vite + React + TypeScript criada em `frontend/apps/web/` com proxy para API (`4000`), tokens iniciais de Design System para Figma e mapa de rotas.
+- Atualizados `package.json` raiz, `tsconfig`s, `README.md`, `docs/GUIA_DO_DESENVOLVEDOR.md` e `ADR-008`.
+
 ### Added
 - Modelo `TrackingSession`, enum `TrackingSessionStatus` e relacionamento `LocationSample.sessionId` no schema Prisma (`services/api/prisma/schema.prisma`).
 - Serviço e rotas de rastreamento GPS (`services/api/src/modules/tracking/tracking.service.ts` e `tracking.routes.ts`): início de sessão apenas para `DRIVER` atribuído em `IN_TRANSIT`, envio validado de amostras (limites geográficos, drift temporal, anti-duplicidade, frequência mínima de 2s), consulta segura pelo cliente (`isStale` e ocultação após encerramento) e fechamento administrativo.

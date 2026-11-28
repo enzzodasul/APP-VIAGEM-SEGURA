@@ -24,6 +24,6 @@ Motivo: produto comercial para múltiplas organizações; isolamento obrigatóri
 Status: Aceito.
 Motivo: toda transição de `DeliveryStatus` e registro de `DeliveryEvent` ocorre dentro de `prisma.$transaction` com `updateMany` condicional no estado de origem (`409 Conflict` em concorrência). Atribuições de `DeliveryAssignment` usam isolamento `Serializable` e validam `Membership` `ACTIVE` (`DRIVER`) e `DriverProfile` aprovado na mesma organização.
 
-## ADR-007 — Sessões de rastreamento GPS explícitas, minimização e rooms Socket.IO server-side
+## ADR-008 — Reorganização do monorepo em `backend/` e `frontend/`
 Status: Aceito.
-Motivo: amostras `LocationSample` exigem `TrackingSession` `ACTIVE` vinculada a uma entrega `IN_TRANSIT` e ao `DriverProfile` atribuído (`ACCEPTED`). Coordenadas não são expostas após encerramento/expiração (`CLOSED`/`EXPIRED`), nem registradas em logs. Rooms Socket.IO (`org:{orgId}:delivery:{deliveryId}`) são calculadas exclusivamente no servidor após autenticação OIDC e verificação de titularidade. Retenção/expurgo definitivo de amostras históricas depende de definição jurídica/LGPD antes de produção.
+Motivo: separar claramente API (`backend/`) e aplicações/pacotes de interface (`frontend/apps/*` e `frontend/packages/*`) mantendo um único repositório Git e npm workspaces, permitindo execução independente em terminais distintos sem duplicar dependências ou quebrar o histórico.

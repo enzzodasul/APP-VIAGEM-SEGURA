@@ -1,7 +1,7 @@
 // Isolated PostgreSQL integration tests (real DB persistence, transactions, concurrency & constraints)
 // Run with:
 //   docker compose -f infra/docker-compose.test.yml up -d
-//   TEST_DATABASE_URL=postgresql://app_test:test_only_password@localhost:5433/viagem_segura_test npx prisma db push --schema=services/api/prisma/schema.prisma
+//   TEST_DATABASE_URL=postgresql://app_test:test_only_password@localhost:5433/viagem_segura_test npx prisma db push --schema=backend/prisma/schema.prisma
 //   RUN_PG_INTEGRATION=true TEST_DATABASE_URL=... npm test
 
 import { test, describe } from "node:test";
