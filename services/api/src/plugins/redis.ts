@@ -5,7 +5,7 @@ import { env } from "../config/env.js";
 
 declare module "fastify" {
   interface FastifyInstance {
-    redis: Redis;
+    redis: Redis | null;
   }
 }
 
@@ -15,18 +15,23 @@ const redisPluginAsync: FastifyPluginAsync = async (fastify) => {
     lazyConnect: true,
   });
 
+  let connected = false;
   try {
     await redis.connect();
+    connected = true;
     fastify.log.info("Conexão com Redis estabelecida com sucesso.");
   } catch (err) {
     fastify.log.warn({ err }, "Aviso: Redis não disponível na inicialização inicial.");
   }
 
-  fastify.decorate("redis", redis);
+  // Decorate with null if not connected to avoid undefined errors
+  fastify.decorate("redis", connected ? redis : null);
 
   fastify.addHook("onClose", async () => {
-    fastify.log.info("Encerrando conexão com Redis...");
-    await redis.quit();
+    if (connected) {
+      fastify.log.info("Encerrando conexão com Redis...");
+      await redis.quit();
+    }
   });
 };
 

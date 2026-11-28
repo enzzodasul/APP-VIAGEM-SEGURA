@@ -1,7 +1,8 @@
+// Environment configuration for Viagem Segura API
 import { z } from "zod";
 import dotenv from "dotenv";
 
-// Carrega arquivo .env local se presente
+// Load .env file if present
 dotenv.config();
 
 const envSchema = z.object({
@@ -15,6 +16,7 @@ const envSchema = z.object({
   REDIS_URL: z.string().default("redis://localhost:6379"),
   CORS_ORIGIN: z.string().optional(),
   OIDC_ISSUER_URL: z.string().url().optional(),
+  OIDC_JWKS_URI: z.string().url().optional(),
   OIDC_AUDIENCE: z.string().optional(),
   SESSION_SECRET: z.string().min(16).default("dev_secret_key_minimum_length_32_chars"),
 });
@@ -24,7 +26,9 @@ export type EnvConfig = z.infer<typeof envSchema>;
 export function loadEnv(): EnvConfig {
   const result = envSchema.safeParse(process.env);
   if (!result.success) {
-    const errorDetails = result.error.errors.map((e) => `${e.path.join(".")}: ${e.message}`).join(", ");
+    const errorDetails = result.error.errors
+      .map((e) => `${e.path.join('.')}: ${e.message}`)
+      .join(', ');
     throw new Error(`Erro na validação das variáveis de ambiente: ${errorDetails}`);
   }
   return result.data;

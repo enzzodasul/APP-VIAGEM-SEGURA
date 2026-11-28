@@ -3,17 +3,23 @@ import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import { env } from "./config/env.js";
-import { healthRoutes } from "./modules/health/health.routes.js";
+import { authPlugin } from "./plugins/auth.js";
+import { orgContextPlugin } from "./plugins/orgContext.js";
 import { prismaPlugin } from "./plugins/prisma.js";
 import { redisPlugin } from "./plugins/redis.js";
+import { healthRoutes } from "./modules/health/health.routes.js";
+import { deliveryRoutes } from "./modules/delivery/delivery.routes.js";
+import { aclPlugin } from "./plugins/acl.js";
 
 export interface BuildAppOptions extends FastifyServerOptions {
   enablePrisma?: boolean;
   enableRedis?: boolean;
+  /** Optional verifier for tests – if omitted the authPlugin uses the real OIDC verifier. */
+  verifyIdToken?: (token: string) => Promise<Record<string, unknown>>;
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
-  const { enablePrisma = true, enableRedis = true, ...fastifyOptions } = options;
+  const { enablePrisma = true, enableRedis = true, verifyIdToken, ...fastifyOptions } = options;
 
   const app = Fastify({
     logger: {
@@ -25,12 +31,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     ...fastifyOptions,
   });
 
-  // Cabeçalhos de segurança HTTP
+  // If a custom verifier is supplied (e.g. in tests), decorate before plugins.
+  if (verifyIdToken) {
+    app.decorate("verifyIdToken", verifyIdToken);
+  }
+
+  // Security headers
   await app.register(helmet, {
     contentSecurityPolicy: env.NODE_ENV === "production",
   });
 
-  // CORS com suporte a allowlist
+  // CORS
   await app.register(cors, {
     origin: (origin, cb) => {
       if (!origin || env.NODE_ENV !== "production") {
@@ -47,13 +58,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     credentials: true,
   });
 
-  // Rate Limiting (100 requisições por minuto por IP)
+  // Rate limiting
   await app.register(rateLimit, {
     max: 100,
     timeWindow: "1 minute",
   });
 
-  // Plugins de infraestrutura (banco e cache)
+  // Infrastructure plugins
   if (enablePrisma) {
     await app.register(prismaPlugin);
   }
@@ -62,16 +73,24 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     await app.register(redisPlugin);
   }
 
-  // Módulos e rotas da aplicação
-  await app.register(healthRoutes, { prefix: "/health" });
+  // Auth → org context → ACL (order matters)
+  await app.register(authPlugin);
+  await app.register(orgContextPlugin);
+  await app.register(aclPlugin);
 
-  // Tratamento centralizado de erros (ASVS: sem stack traces em produção)
+  // Routes
+  await app.register(healthRoutes, { prefix: "/health" });
+  await app.register(deliveryRoutes, { prefix: "/delivery" });
+
+  // Centralised error handler
   app.setErrorHandler((error: FastifyError, request, reply) => {
     request.log.error({ err: error }, "Falha no processamento da requisição");
     const statusCode = error.statusCode && error.statusCode < 500 ? error.statusCode : 500;
     return reply.code(statusCode).send({
       error: statusCode === 500 ? "INTERNAL_ERROR" : (error.code || "REQUEST_ERROR"),
-      message: statusCode === 500 && env.NODE_ENV === "production" ? "Ocorreu um erro interno." : error.message,
+      message: statusCode === 500 && env.NODE_ENV === "production"
+        ? "Ocorreu um erro interno."
+        : error.message,
     });
   });
 
