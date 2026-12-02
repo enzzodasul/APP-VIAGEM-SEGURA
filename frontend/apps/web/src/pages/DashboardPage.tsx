@@ -57,9 +57,19 @@ export function DashboardPage() {
         <Card title="Entregues">
           <strong style={{ fontSize: 28 }}>{countBy(DeliveryStatus.DELIVERED)}</strong>
         </Card>
+        <Card title="Com Problemas">
+          <strong style={{ fontSize: 28 }}>{countBy(DeliveryStatus.CANCELLED) + countBy(DeliveryStatus.DELIVERY_FAILED)}</strong>
+        </Card>
       </div>
 
-      <Card title="Entregas Recentes">
+      <Card
+        title="Entregas Recentes"
+        actions={
+          <Link to="/deliveries" className="vs-btn vs-btn-primary" style={{ textDecoration: "none" }}>
+            Gerenciar Entregas
+          </Link>
+        }
+      >
         {deliveries.length === 0 ? (
           <EmptyState title="Nenhuma entrega encontrada" description="Crie uma entrega na seção Entregas para iniciar a operação." />
         ) : (
@@ -67,7 +77,10 @@ export function DashboardPage() {
             {deliveries.slice(0, 8).map((d) => (
               <li key={d.id} style={{ marginBottom: 8 }}>
                 <Link to={`/deliveries/${d.id}`}>{d.trackingCode}</Link> — {d.pickupAddress} → {d.dropoffAddress}{" "}
-                <Badge tone="info">{d.status}</Badge>
+                <Badge tone="info">{d.status}</Badge>{" "}
+                <Link to={`/tracking/${d.id}`} style={{ fontSize: 12, marginLeft: 6 }}>
+                  [Mapa]
+                </Link>
               </li>
             ))}
           </ul>
