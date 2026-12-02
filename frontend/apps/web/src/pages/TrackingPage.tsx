@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { io, type Socket } from "socket.io-client";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { DeliveryRecord, DeliveryTrackingResponse } from "@viagem-segura/api-client";
 import { Badge, Card, EmptyState, ErrorState, Loading } from "../components/ui";
-import { apiClient } from "../services/api";
+import { apiClient, getApiToken } from "../services/api";
 
 function toFiniteCoord(val: unknown): number | null {
   if (val === null || val === undefined || val === "") return null;
@@ -19,6 +20,7 @@ export function TrackingPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pollWarning, setPollWarning] = useState<string | null>(null);
+  const [socketConnected, setSocketConnected] = useState(false);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -51,8 +53,85 @@ export function TrackingPage() {
     const isMounted = () => mounted;
     void loadInitial(isMounted);
 
+    const token = getApiToken();
+    const socketUrl = import.meta.env.VITE_API_URL ?? "";
+    let socket: Socket | null = null;
+    let connected = false;
+
+    if (id && token) {
+      socket = io(socketUrl, {
+        auth: { token },
+        transports: ["websocket", "polling"],
+      });
+
+      socket.on("connect", () => {
+        if (!mounted) return;
+        connected = true;
+        setSocketConnected(true);
+        setPollWarning(null);
+        socket?.emit("tracking:subscribe", { deliveryId: id }, (ack: { ok: boolean; error?: string }) => {
+          if (!mounted) return;
+          if (!ack?.ok && ack?.error) {
+            setPollWarning(`Inscrição em tempo real: ${ack.error}`);
+          }
+        });
+      });
+
+      socket.on("disconnect", () => {
+        if (!mounted) return;
+        connected = false;
+        setSocketConnected(false);
+      });
+
+      socket.on(
+        "tracking:update",
+        (payload: {
+          deliveryId: string;
+          latitude: number;
+          longitude: number;
+          accuracyM?: number | null;
+          heading?: number | null;
+          speedMps?: number | null;
+          capturedAt: string;
+          receivedAt: string;
+        }) => {
+          if (!mounted || payload.deliveryId !== id) return;
+          setTracking((prev) => ({
+            trackingStatus: "ACTIVE",
+            deliveryStatus: prev?.deliveryStatus ?? delivery?.status ?? ("IN_TRANSIT" as DeliveryTrackingResponse["deliveryStatus"]),
+            sessionId: prev?.sessionId,
+            lastLocation: {
+              latitude: payload.latitude,
+              longitude: payload.longitude,
+              accuracyM: payload.accuracyM ?? null,
+              heading: payload.heading ?? null,
+              speedMps: payload.speedMps ?? null,
+              capturedAt: payload.capturedAt,
+              receivedAt: payload.receivedAt,
+            },
+            lastUpdatedAt: payload.receivedAt,
+            isStale: false,
+          }));
+        },
+      );
+
+      socket.on("tracking:closed", (payload: { deliveryId: string; reason: string }) => {
+        if (!mounted || payload.deliveryId !== id) return;
+        setTracking((prev) =>
+          prev
+            ? {
+                ...prev,
+                trackingStatus: "CLOSED",
+                closeReason: payload.reason,
+              }
+            : prev,
+        );
+      });
+    }
+
+    // Fallback polling apenas quando Socket.IO não estiver conectado
     const interval = setInterval(async () => {
-      if (!id || !mounted) return;
+      if (!id || !mounted || connected) return;
       try {
         const trk = await apiClient.getDeliveryTracking(id);
         if (!mounted) return;
@@ -67,6 +146,10 @@ export function TrackingPage() {
     return () => {
       mounted = false;
       clearInterval(interval);
+      if (socket) {
+        socket.removeAllListeners();
+        socket.disconnect();
+      }
     };
   }, [id, loadInitial]);
 
@@ -190,6 +273,9 @@ export function TrackingPage() {
           <h1 style={{ margin: "4px 0 0", fontSize: 22 }}>Rastreamento — {delivery.trackingCode}</h1>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <Badge tone={socketConnected ? "success" : "warning"}>
+            {socketConnected ? "Tempo Real (Socket)" : "Polling"}
+          </Badge>
           <Badge tone="info">{delivery.status}</Badge>
           <Badge tone={tracking?.trackingStatus === "ACTIVE" ? "success" : "neutral"}>
             GPS: {tracking?.trackingStatus ?? "NONE"}

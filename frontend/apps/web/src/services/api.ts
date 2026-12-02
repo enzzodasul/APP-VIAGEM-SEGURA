@@ -7,6 +7,10 @@ export function setApiToken(token: string | null) {
   inMemoryToken = token;
 }
 
+export function getApiToken(): string | null {
+  return inMemoryToken;
+}
+
 export function setUnauthorizedHandler(handler: (() => void) | null) {
   unauthorizedHandler = handler;
 }

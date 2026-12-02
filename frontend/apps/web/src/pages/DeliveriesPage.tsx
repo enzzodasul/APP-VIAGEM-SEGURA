@@ -39,6 +39,10 @@ export function DeliveriesPage() {
   const canCreate = hasRole([MembershipRole.OWNER, MembershipRole.ADMIN]);
 
   const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const pageSize = 20;
+  const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -61,14 +65,17 @@ export function DeliveriesPage() {
     try {
       const res = await apiClient.listDeliveries({
         status: statusFilter ? (statusFilter as DeliveryStatus) : undefined,
+        limit: pageSize,
+        offset: page * pageSize,
       });
       setDeliveries(res.deliveries);
+      setTotal(res.total);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao carregar entregas.");
     } finally {
       setLoading(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter, page]);
 
   useEffect(() => {
     void load();
@@ -115,6 +122,15 @@ export function DeliveriesPage() {
     { key: "pickup", header: "Coleta", render: (row) => row.pickupAddress },
     { key: "dropoff", header: "Entrega", render: (row) => row.dropoffAddress },
     { key: "vehicle", header: "Veículo", render: (row) => row.vehicleType },
+    {
+      key: "actions",
+      header: "Rastreamento",
+      render: (row) => (
+        <Link to={`/tracking/${row.id}`} style={{ fontSize: 13 }}>
+          Abrir Mapa
+        </Link>
+      ),
+    },
   ];
 
   return (
