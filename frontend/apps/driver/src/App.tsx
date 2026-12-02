@@ -1,0 +1,200 @@
+import { useState, type FormEvent } from "react";
+import { createApiClient, type DeliveryRecord } from "@viagem-segura/api-client";
+import { DeliveryStatus } from "@viagem-segura/types";
+import { DRIVER_PANEL_TABS, nextDriverPanel, prevDriverPanel, type DriverPanelTab } from "./DriverPanels";
+
+let driverToken: string | null = null;
+const api = createApiClient({
+  baseUrl: import.meta.env.VITE_API_URL ?? "",
+  getToken: () => driverToken,
+  onUnauthorized: () => {
+    driverToken = null;
+  },
+});
+
+export function DriverApp() {
+  const [tokenInput, setTokenInput] = useState("");
+  const [authenticated, setAuthenticated] = useState(false);
+  const [activeTab, setActiveTab] = useState<DriverPanelTab>("ENTREGA");
+  const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([]);
+  const [selected, setSelected] = useState<DeliveryRecord | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<string>("Aguardando envio manual");
+
+  async function handleLogin(e: FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    driverToken = tokenInput.trim();
+    try {
+      await api.getMe();
+      const res = await api.listDeliveries({ limit: 20 });
+      setDeliveries(res.deliveries);
+      setSelected(res.deliveries[0] ?? null);
+      setAuthenticated(true);
+    } catch (err) {
+      driverToken = null;
+      setError(err instanceof Error ? err.message : "Falha na autenticação.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleTransition(targetStatus: DeliveryStatus) {
+    if (!selected) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.transitionDelivery(selected.id, { targetStatus });
+      setSelected(res.delivery);
+      setDeliveries((prev) => prev.map((d) => (d.id === res.delivery.id ? res.delivery : d)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Falha ao atualizar status.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleSendGps() {
+    if (!navigator.geolocation) {
+      setGpsStatus("Geolocalização não suportada neste dispositivo.");
+      return;
+    }
+    setGpsStatus("Obtendo coordenadas reais...");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsStatus(
+          `Posição obtida: ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)} (precisão ${Math.round(pos.coords.accuracy)}m)`,
+        );
+      },
+      (err) => {
+        setGpsStatus(`Permissão ou erro de GPS: ${err.message}`);
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  }
+
+  if (!authenticated) {
+    return (
+      <div style={{ maxWidth: 420, margin: "40px auto", padding: 24, background: "#fff", borderRadius: 12, border: "1px solid #e2e8f0" }}>
+        <h1 style={{ margin: "0 0 8px", fontSize: 20, color: "#0f172a" }}>Viagem Rastreada Entregador</h1>
+        <p style={{ margin: "0 0 16px", fontSize: 13, color: "#64748b" }}>Autentique-se com seu token OIDC Bearer.</p>
+        <form onSubmit={handleLogin} style={{ display: "grid", gap: 12 }}>
+          <input
+            type="password"
+            value={tokenInput}
+            onChange={(e) => setTokenInput(e.target.value)}
+            placeholder="Token OIDC Bearer"
+            required
+            style={{ padding: 10, borderRadius: 6, border: "1px solid #cbd5e1" }}
+          />
+          {error && <div style={{ color: "#b91c1c", fontSize: 13 }}>{error}</div>}
+          <button type="submit" disabled={loading} style={{ padding: 10, borderRadius: 6, background: "#0284c7", color: "#fff", border: "none", fontWeight: 600 }}>
+            {loading ? "Validando..." : "Entrar"}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ maxWidth: 480, margin: "0 auto", minHeight: "100vh", display: "flex", flexDirection: "column", background: "#f8fafc" }}>
+      <header style={{ padding: "14px 16px", background: "#0f172a", color: "#fff", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <strong style={{ fontSize: 15 }}>Viagem Rastreada Entregador</strong>
+        <button
+          type="button"
+          onClick={() => {
+            driverToken = null;
+            setAuthenticated(false);
+          }}
+          style={{ background: "transparent", color: "#94a3b8", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
+        >
+          Sair
+        </button>
+      </header>
+
+      <nav style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", background: "#fff", borderBottom: "1px solid #e2e8f0" }}>
+        {DRIVER_PANEL_TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            style={{
+              padding: "12px 8px",
+              border: "none",
+              borderBottom: activeTab === tab.id ? "3px solid #0284c7" : "3px solid transparent",
+              background: "transparent",
+              fontWeight: activeTab === tab.id ? 700 : 500,
+              color: activeTab === tab.id ? "#0284c7" : "#64748b",
+              cursor: "pointer",
+            }}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </nav>
+
+      <main style={{ flex: 1, padding: 16 }}>
+        <div style={{ padding: "8px 12px", marginBottom: 12, borderRadius: 8, background: "#fef3c7", color: "#92400e", fontSize: 12 }}>
+          Segurança: realize ações operacionais somente com o veículo parado em local seguro.
+        </div>
+
+        {error && <div style={{ padding: 10, marginBottom: 12, borderRadius: 6, background: "#fee2e2", color: "#b91c1c", fontSize: 13 }}>{error}</div>}
+
+        {activeTab === "MAPA" && (
+          <div style={{ background: "#fff", padding: 16, borderRadius: 10, border: "1px solid #e2e8f0" }}>
+            <h2 style={{ margin: "0 0 8px", fontSize: 17 }}>Painel Mapa & GPS</h2>
+            <p style={{ fontSize: 13, color: "#64748b" }}>{gpsStatus}</p>
+            <button type="button" onClick={handleSendGps} style={{ padding: "10px 14px", borderRadius: 6, background: "#087F70", color: "#fff", border: "none", fontWeight: 600 }}>
+              Capturar Posição GPS Real
+            </button>
+          </div>
+        )}
+
+        {activeTab === "ENTREGA" && (
+          <div style={{ display: "grid", gap: 12 }}>
+            {selected ? (
+              <div style={{ background: "#fff", padding: 16, borderRadius: 10, border: "1px solid #e2e8f0" }}>
+                <h2 style={{ margin: "0 0 8px", fontSize: 17 }}>Entrega {selected.trackingCode}</h2>
+                <p style={{ margin: "0 0 6px", fontSize: 14 }}><strong>Status:</strong> {selected.status}</p>
+                <p style={{ margin: "0 0 6px", fontSize: 14 }}><strong>Coleta:</strong> {selected.pickupAddress}</p>
+                <p style={{ margin: "0 0 12px", fontSize: 14 }}><strong>Destino:</strong> {selected.dropoffAddress}</p>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button type="button" disabled={loading} onClick={() => void handleTransition(DeliveryStatus.IN_TRANSIT)} style={{ padding: "8px 12px", borderRadius: 6, background: "#0284c7", color: "#fff", border: "none" }}>
+                    Iniciar Trânsito
+                  </button>
+                  <button type="button" disabled={loading} onClick={() => void handleTransition(DeliveryStatus.DELIVERED)} style={{ padding: "8px 12px", borderRadius: 6, background: "#15803d", color: "#fff", border: "none" }}>
+                    Finalizar Entrega
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div style={{ background: "#fff", padding: 16, borderRadius: 10, border: "1px solid #e2e8f0", color: "#64748b" }}>
+                Nenhuma entrega atribuída encontrada ({deliveries.length} carregadas).
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === "CHAT" && (
+          <div style={{ background: "#fff", padding: 16, borderRadius: 10, border: "1px solid #e2e8f0" }}>
+            <h2 style={{ margin: "0 0 8px", fontSize: 17 }}>Chat Operacional</h2>
+            <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>
+              Estrutura preparada. O envio e persistência de mensagens dependem da implementação de endpoint de chat no backend.
+            </p>
+          </div>
+        )}
+      </main>
+
+      <footer style={{ padding: 12, display: "flex", justifyContent: "space-between", background: "#fff", borderTop: "1px solid #e2e8f0" }}>
+        <button type="button" onClick={() => setActiveTab(prevDriverPanel(activeTab))} style={{ padding: "6px 12px", borderRadius: 6, border: "1px solid #cbd5e1", background: "#fff" }}>
+          ← Anterior
+        </button>
+        <button type="button" onClick={() => setActiveTab(nextDriverPanel(activeTab))} style={{ padding: "6px 12px", borderRadius: 6, border: "1px solid #cbd5e1", background: "#fff" }}>
+          Próximo →
+        </button>
+      </footer>
+    </div>
+  );
+}
