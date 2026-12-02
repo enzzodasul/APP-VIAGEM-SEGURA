@@ -6,6 +6,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DeliveriesPage } from "./pages/DeliveriesPage";
 import { DeliveryDetailPage } from "./pages/DeliveryDetailPage";
+import { TrackingPage } from "./pages/TrackingPage";
 import { ModulePlaceholderPage } from "./pages/ModulePlaceholderPage";
 import { ErrorState } from "./components/ui";
 import { MembershipRole as Role } from "@viagem-segura/types";
@@ -58,6 +59,14 @@ export function App() {
               element={
                 <ProtectedRoute allowedRoles={OPS_ROLES}>
                   <DeliveryDetailPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/tracking/:id"
+              element={
+                <ProtectedRoute allowedRoles={OPS_ROLES}>
+                  <TrackingPage />
                 </ProtectedRoute>
               }
             />

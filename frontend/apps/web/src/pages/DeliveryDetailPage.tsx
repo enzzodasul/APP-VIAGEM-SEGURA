@@ -115,7 +115,12 @@ export function DeliveryDetailPage() {
           </Link>
           <h1 style={{ margin: "4px 0 0", fontSize: 22 }}>Entrega {delivery.trackingCode}</h1>
         </div>
-        <Badge tone="info">{delivery.status}</Badge>
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <Link to={`/tracking/${delivery.id}`} className="vs-btn vs-btn-primary" style={{ textDecoration: "none" }}>
+            Abrir Mapa de Rastreamento
+          </Link>
+          <Badge tone="info">{delivery.status}</Badge>
+        </div>
       </div>
 
       {actionError && <ErrorState message={actionError} />}
