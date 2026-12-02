@@ -13,6 +13,10 @@ const envSchema = z.object({
   DATABASE_URL: z
     .string()
     .default("postgresql://app:change_me_local_only@localhost:5432/viagem_segura"),
+  REDIS_ENABLED: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
   REDIS_URL: z.string().default("redis://localhost:6379"),
   CORS_ORIGIN: z.string().optional(),
   OIDC_ISSUER_URL: z.string().url().optional(),
