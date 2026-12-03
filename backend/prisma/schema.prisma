@@ -163,6 +163,17 @@ model DriverProfile {
   currentLatitude Decimal?          @db.Decimal(9, 6)
   currentLongitude Decimal?         @db.Decimal(9, 6)
   lastLocationAt  DateTime?
+  displayName     String?
+  username        String?           @unique
+  bio             String?
+  avatarUrl       String?
+  serviceRegion   String?
+  connectionCode  String?           @unique
+  isPublicProfile Boolean           @default(false)
+  showDisplayName Boolean           @default(true)
+  showBio         Boolean           @default(true)
+  showServiceRegion Boolean         @default(true)
+  showAvatar      Boolean           @default(true)
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
 

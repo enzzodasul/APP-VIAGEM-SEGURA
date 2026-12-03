@@ -1,0 +1,197 @@
+import type { FastifyPluginAsync, FastifyReply } from "fastify";
+import { z } from "zod";
+import { MembershipRole } from "@prisma/client";
+import {
+  buildPublicDriverProfile,
+  DriverProfileDomainError,
+  generateConnectionCode,
+  normalizeUsername,
+  validateUsername,
+} from "./driver-profile.service.js";
+
+const updateProfileSchema = z.object({
+  displayName: z.string().trim().min(2).max(80).optional(),
+  username: z.string().trim().min(3).max(30).optional(),
+  bio: z.string().trim().max(500).nullable().optional(),
+  avatarUrl: z.string().trim().url().max(300).nullable().optional(),
+  serviceRegion: z.string().trim().max(120).nullable().optional(),
+});
+
+const updatePrivacySchema = z.object({
+  isPublicProfile: z.boolean().optional(),
+  showDisplayName: z.boolean().optional(),
+  showBio: z.boolean().optional(),
+  showServiceRegion: z.boolean().optional(),
+  showAvatar: z.boolean().optional(),
+});
+
+function handleError(err: unknown, reply: FastifyReply) {
+  if (err instanceof DriverProfileDomainError) {
+    return reply.code(err.statusCode).send({ error: err.code, message: err.message });
+  }
+  throw err;
+}
+
+export const driverProfileRoutes: FastifyPluginAsync = async (fastify) => {
+  // GET /driver-profile/me
+  fastify.get("/me", async (request, reply) => {
+    const user = request.user;
+    const org = request.org;
+    if (!user || !org) {
+      return reply.code(401).send({ error: "UNAUTHORIZED", message: "Autenticação necessária." });
+    }
+    if (org.role !== MembershipRole.DRIVER) {
+      return reply.code(403).send({ error: "FORBIDDEN", message: "Apenas motoristas possuem perfil profissional." });
+    }
+
+    const profile = await fastify.prisma.driverProfile.findUnique({
+      where: { userId_organizationId: { userId: user.sub, organizationId: org.id } },
+    });
+
+    if (!profile) {
+      return reply.code(404).send({ error: "NOT_FOUND", message: "Perfil de motorista não encontrado." });
+    }
+
+    return reply.code(200).send({ profile });
+  });
+
+  // PUT /driver-profile/me
+  fastify.put("/me", async (request, reply) => {
+    const user = request.user;
+    const org = request.org;
+    if (!user || !org) {
+      return reply.code(401).send({ error: "UNAUTHORIZED", message: "Autenticação necessária." });
+    }
+    if (org.role !== MembershipRole.DRIVER) {
+      return reply.code(403).send({ error: "FORBIDDEN", message: "Apenas o próprio motorista pode editar seu perfil." });
+    }
+
+    const parsed = updateProfileSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "BAD_REQUEST", message: parsed.error.issues[0]?.message ?? "Dados inválidos." });
+    }
+
+    try {
+      const existing = await fastify.prisma.driverProfile.findUnique({
+        where: { userId_organizationId: { userId: user.sub, organizationId: org.id } },
+      });
+
+      if (!existing) {
+        return reply.code(404).send({ error: "NOT_FOUND", message: "Perfil de motorista não encontrado." });
+      }
+
+      let normalizedUsername = existing.username;
+      if (parsed.data.username !== undefined) {
+        normalizedUsername = validateUsername(parsed.data.username);
+        const conflict = await fastify.prisma.driverProfile.findFirst({
+          where: { username: normalizedUsername, NOT: { id: existing.id } },
+          select: { id: true },
+        });
+        if (conflict) {
+          throw new DriverProfileDomainError(409, "USERNAME_TAKEN", "Este username já está em uso.");
+        }
+      }
+
+      const connectionCode = existing.connectionCode ?? generateConnectionCode();
+
+      const updated = await fastify.prisma.driverProfile.update({
+        where: { id: existing.id },
+        data: {
+          displayName: parsed.data.displayName !== undefined ? parsed.data.displayName : existing.displayName,
+          username: normalizedUsername,
+          bio: parsed.data.bio !== undefined ? parsed.data.bio : existing.bio,
+          avatarUrl: parsed.data.avatarUrl !== undefined ? parsed.data.avatarUrl : existing.avatarUrl,
+          serviceRegion: parsed.data.serviceRegion !== undefined ? parsed.data.serviceRegion : existing.serviceRegion,
+          connectionCode,
+        },
+      });
+
+      return reply.code(200).send({ profile: updated });
+    } catch (err) {
+      return handleError(err, reply);
+    }
+  });
+
+  // PATCH /driver-profile/me/privacy
+  fastify.patch("/me/privacy", async (request, reply) => {
+    const user = request.user;
+    const org = request.org;
+    if (!user || !org) {
+      return reply.code(401).send({ error: "UNAUTHORIZED", message: "Autenticação necessária." });
+    }
+    if (org.role !== MembershipRole.DRIVER) {
+      return reply.code(403).send({ error: "FORBIDDEN", message: "Apenas o próprio motorista pode alterar sua privacidade." });
+    }
+
+    const parsed = updatePrivacySchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "BAD_REQUEST", message: "Configurações de privacidade inválidas." });
+    }
+
+    const existing = await fastify.prisma.driverProfile.findUnique({
+      where: { userId_organizationId: { userId: user.sub, organizationId: org.id } },
+    });
+
+    if (!existing) {
+      return reply.code(404).send({ error: "NOT_FOUND", message: "Perfil de motorista não encontrado." });
+    }
+
+    const updated = await fastify.prisma.driverProfile.update({
+      where: { id: existing.id },
+      data: parsed.data,
+    });
+
+    return reply.code(200).send({ profile: updated });
+  });
+
+  // POST /driver-profile/me/connection-code/regenerate
+  fastify.post("/me/connection-code/regenerate", async (request, reply) => {
+    const user = request.user;
+    const org = request.org;
+    if (!user || !org) {
+      return reply.code(401).send({ error: "UNAUTHORIZED", message: "Autenticação necessária." });
+    }
+    if (org.role !== MembershipRole.DRIVER) {
+      return reply.code(403).send({ error: "FORBIDDEN", message: "Apenas o próprio motorista pode regenerar seu código." });
+    }
+
+    const existing = await fastify.prisma.driverProfile.findUnique({
+      where: { userId_organizationId: { userId: user.sub, organizationId: org.id } },
+    });
+
+    if (!existing) {
+      return reply.code(404).send({ error: "NOT_FOUND", message: "Perfil de motorista não encontrado." });
+    }
+
+    const updated = await fastify.prisma.driverProfile.update({
+      where: { id: existing.id },
+      data: { connectionCode: generateConnectionCode() },
+    });
+
+    return reply.code(200).send({ connectionCode: updated.connectionCode });
+  });
+
+  // GET /driver-profile/public/:username
+  fastify.get<{ Params: { username: string } }>("/public/:username", async (request, reply) => {
+    const user = request.user;
+    if (!user) {
+      return reply.code(401).send({ error: "UNAUTHORIZED", message: "Autenticação necessária." });
+    }
+
+    const normalized = normalizeUsername(request.params.username);
+    const profile = await fastify.prisma.driverProfile.findFirst({
+      where: { username: normalized },
+    });
+
+    if (!profile) {
+      return reply.code(404).send({ error: "NOT_FOUND", message: "Perfil público não encontrado." });
+    }
+
+    const publicView = buildPublicDriverProfile(profile);
+    if (!publicView) {
+      return reply.code(404).send({ error: "NOT_FOUND", message: "Perfil público não encontrado." });
+    }
+
+    return reply.code(200).send({ profile: publicView });
+  });
+};
