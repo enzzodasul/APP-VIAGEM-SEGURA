@@ -9,6 +9,8 @@ export default defineConfig({
       "/me": "http://localhost:4000",
       "/delivery": "http://localhost:4000",
       "/tracking": "http://localhost:4000",
+      "/driver-invites": "http://localhost:4000",
+      "/driver-network": "http://localhost:4000",
     },
   },
 });

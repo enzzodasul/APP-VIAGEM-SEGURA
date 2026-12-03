@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { createApiClient, type DeliveryRecord } from "@viagem-segura/api-client";
 import { DeliveryStatus } from "@viagem-segura/types";
 import { DRIVER_PANEL_TABS, nextDriverPanel, prevDriverPanel, type DriverPanelTab } from "./DriverPanels";
+import { DriverInvitesPanel } from "./DriverInvitesPanel";
 
 let driverToken: string | null = null;
 const api = createApiClient({
@@ -16,6 +17,7 @@ export function DriverApp() {
   const [tokenInput, setTokenInput] = useState("");
   const [authenticated, setAuthenticated] = useState(false);
   const [activeTab, setActiveTab] = useState<DriverPanelTab>("ENTREGA");
+  const [showInvites, setShowInvites] = useState(false);
   const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([]);
   const [selected, setSelected] = useState<DeliveryRecord | null>(null);
   const [loading, setLoading] = useState(false);
@@ -102,16 +104,25 @@ export function DriverApp() {
     <div style={{ maxWidth: 480, margin: "0 auto", minHeight: "100vh", display: "flex", flexDirection: "column", background: "#f8fafc" }}>
       <header style={{ padding: "14px 16px", background: "#0f172a", color: "#fff", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <strong style={{ fontSize: 15 }}>Viagem Rastreada Entregador</strong>
-        <button
-          type="button"
-          onClick={() => {
-            driverToken = null;
-            setAuthenticated(false);
-          }}
-          style={{ background: "transparent", color: "#94a3b8", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
-        >
-          Sair
-        </button>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button
+            type="button"
+            onClick={() => setShowInvites((v) => !v)}
+            style={{ background: showInvites ? "#0284c7" : "transparent", color: "#fff", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
+          >
+            {showInvites ? "Painéis" : "Convites"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              driverToken = null;
+              setAuthenticated(false);
+            }}
+            style={{ background: "transparent", color: "#94a3b8", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
+          >
+            Sair
+          </button>
+        </div>
       </header>
 
       <nav style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", background: "#fff", borderBottom: "1px solid #e2e8f0" }}>
@@ -142,7 +153,11 @@ export function DriverApp() {
 
         {error && <div style={{ padding: 10, marginBottom: 12, borderRadius: 6, background: "#fee2e2", color: "#b91c1c", fontSize: 13 }}>{error}</div>}
 
-        {activeTab === "MAPA" && (
+        {showInvites ? (
+          <DriverInvitesPanel getToken={() => driverToken} />
+        ) : (
+          <>
+            {activeTab === "MAPA" && (
           <div style={{ background: "#fff", padding: 16, borderRadius: 10, border: "1px solid #e2e8f0" }}>
             <h2 style={{ margin: "0 0 8px", fontSize: 17 }}>Painel Mapa & GPS</h2>
             <p style={{ fontSize: 13, color: "#64748b" }}>{gpsStatus}</p>
@@ -184,6 +199,8 @@ export function DriverApp() {
               Estrutura preparada. O envio e persistência de mensagens dependem da implementação de endpoint de chat no backend.
             </p>
           </div>
+        )}
+          </>
         )}
       </main>
 
