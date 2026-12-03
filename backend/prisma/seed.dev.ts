@@ -4,7 +4,7 @@ import { MembershipRole, MembershipStatus, PrismaClient } from "@prisma/client";
 const prisma = new PrismaClient();
 
 const DEV_ORG_ID = "00000000-0000-4000-8000-000000000001";
-const DEV_USER_ID = "00000000-0000-4000-8000-000000000010";
+const DEV_USER_ID = "59d8ea09-fb55-42bd-af1d-8167f1c84586";
 
 async function main() {
   const org = await prisma.organization.upsert({
@@ -22,6 +22,7 @@ async function main() {
     update: { fullName: "Admin Dev" },
     create: {
       id: DEV_USER_ID,
+      oidcSubject: DEV_USER_ID,
       email: "dev.admin@viagemrastreada.local",
       fullName: "Admin Dev",
     },
