@@ -1,3 +1,4 @@
+import "dotenv/config";
 import { MembershipRole, MembershipStatus, PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();

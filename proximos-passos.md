@@ -38,6 +38,7 @@
 ## 8. Bugs Conhecidos / Limitações
 - `frontend/apps/driver` e `frontend/apps/customer` são aplicações React + Vite (web/PWA), sem rastreamento GPS em segundo plano nativo (Android/iOS).
 - O painel `CHAT` no app do entregador está preparado estruturalmente, aguardando endpoint de chat no backend.
+- **Autenticação Local**: O backend exige um JWT válido assinado por um provedor OIDC externo (`OIDC_JWKS_URI`, `OIDC_ISSUER_URL`, `OIDC_AUDIENCE`) e uma `Membership` ativa no PostgreSQL (`userId` + `organizationId`). Não há endpoint local de login por email/senha nem emissor OIDC embutido no repositório.
 
 ## 9. Testes Executados e Resultados
 - `npm run typecheck`: aprovado em todos os 7 workspaces.
