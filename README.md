@@ -1,12 +1,21 @@
-# Viagem Rastreada
+# Viagem Rastreada (v1.5.0)
 
-**Plataforma open source de gestão e rastreamento de entregas em tempo real.**
+**Plataforma SaaS multiempresa de gestão, redes de motoristas e rastreamento de entregas em tempo real.**
 
-O Viagem Rastreada é uma iniciativa open source criada para ajudar empresários locais, pequenos negócios e entregadores independentes a gerenciar e acompanhar entregas por meio de uma plataforma tecnológica própria.
+> **Nota de Licença:** Este repositório ainda não possui um arquivo `LICENSE` definido pelo proprietário.
 
-A proposta é funcionar de forma independente de restaurantes e marketplaces: uma pessoa ou empresa solicita uma entrega, um entregador aceita o serviço e o cliente acompanha o percurso em tempo real.
+O Viagem Rastreada conecta clientes, motoristas independentes e estabelecimentos em uma plataforma própria, sem dependência obrigatória de marketplaces externos.
 
-A arquitetura também está sendo preparada para futuras integrações com plataformas externas, como Goomer e iFood.
+### Funcionalidades Implementadas (Base Atual)
+- **Backend (Fastify + Prisma + PostgreSQL + Socket.IO)**: Autenticação OIDC/JWT, RBAC, ACL, isolamento multiempresa, CRUD e ciclo de vida de entregas, atribuição de motoristas, sessões GPS, streaming em tempo real via Socket.IO e inicialização opcional do Redis (`REDIS_ENABLED`).
+- **Painel Web (`frontend/apps/web`)**: React + Vite com Login OIDC, Dashboard operacional, Gestão de Entregas com paginação, Detalhes da Entrega e `TrackingPage` com mapa Leaflet e Socket.IO em tempo real.
+- **Apps Mobile Web/PWA (`frontend/apps/driver` e `frontend/apps/customer`)**: Estruturas executáveis React + Vite com autenticação OIDC, navegação em 3 painéis no entregador (`MAPA`, `ENTREGA`, `CHAT` preparado) e acompanhamento de entregas autorizadas no cliente.
+
+### Visão em Evolução (Versão 1.5.0)
+- **Módulo `driver-network`**: Redes pessoais (conexão cliente-motorista por usuário exclusivo, QR Code, link/código de convite com consentimento explícito) e redes comerciais (estabelecimentos gerenciando equipes privadas de motoristas).
+- **Perfil Profissional Independente do Motorista**: Identidade própria, visibilidade controlada pelo motorista e participação em múltiplas redes comerciais.
+- **Solicitações de Serviços**: Fluxo independente entre conexão, disponibilidade e contratação de serviço.
+- **Modalidades de Serviço**: Foco inicial exclusivo em **entregas**. Transporte de passageiros não é habilitado automaticamente e depende de avaliação legal, licenças e seguros.
 
 **Status:** Em desenvolvimento.
 
