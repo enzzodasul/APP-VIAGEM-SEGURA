@@ -183,6 +183,7 @@ model DriverProfile {
   trackingSessions TrackingSession[]
   locations       LocationSample[]
   connections     DriverConnection[]
+  invites         DriverInvite[]
 
   @@unique([userId, organizationId])
   @@index([organizationId, isOnline, isApproved])
@@ -214,6 +215,25 @@ model DriverConnection {
   @@unique([customerUserId, driverProfileId])
   @@index([customerUserId, status])
   @@index([driverProfileId, status])
+}
+
+model DriverInvite {
+  id              String        @id @default(uuid()) @db.Uuid
+  driverProfileId String        @db.Uuid
+  tokenHash       String        @unique
+  inviteCode      String        @unique
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  maxUses         Int?
+  usedCount       Int           @default(0)
+  lastUsedAt      DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  driverProfile   DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  @@index([driverProfileId, revokedAt])
+  @@index([expiresAt])
 }
 
 model Delivery {
