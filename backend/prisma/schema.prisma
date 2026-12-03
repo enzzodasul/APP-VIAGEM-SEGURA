@@ -182,9 +182,38 @@ model DriverProfile {
   assignments     DeliveryAssignment[]
   trackingSessions TrackingSession[]
   locations       LocationSample[]
+  connections     DriverConnection[]
 
   @@unique([userId, organizationId])
   @@index([organizationId, isOnline, isApproved])
+}
+
+enum ConnectionStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  DISCONNECTED
+  BLOCKED
+}
+
+model DriverConnection {
+  id              String           @id @default(uuid()) @db.Uuid
+  customerUserId  String           @db.Uuid
+  driverProfileId String           @db.Uuid
+  status          ConnectionStatus @default(PENDING)
+  requestedById   String           @db.Uuid
+  blockedByUserId String?          @db.Uuid
+  respondedAt     DateTime?
+  disconnectedAt  DateTime?
+  blockedAt       DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  driverProfile   DriverProfile    @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([customerUserId, driverProfileId])
+  @@index([customerUserId, status])
+  @@index([driverProfileId, status])
 }
 
 model Delivery {

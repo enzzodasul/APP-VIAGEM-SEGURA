@@ -11,6 +11,7 @@ import { healthRoutes } from "./modules/health/health.routes.js";
 import { deliveryRoutes } from "./modules/delivery/delivery.routes.js";
 import { trackingRoutes } from "./modules/tracking/tracking.routes.js";
 import { driverProfileRoutes } from "./modules/driver-profile/driver-profile.routes.js";
+import { driverNetworkRoutes } from "./modules/driver-network/driver-network.routes.js";
 import { aclPlugin } from "./plugins/acl.js";
 
 export interface BuildAppOptions extends FastifyServerOptions {
@@ -85,6 +86,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(deliveryRoutes, { prefix: "/delivery" });
   app.register(trackingRoutes, { prefix: "/tracking" });
   await app.register(driverProfileRoutes, { prefix: "/driver-profile" });
+  await app.register(driverNetworkRoutes, { prefix: "/driver-network" });
 
   // Authenticated session context endpoint
   app.get("/me", async (request, reply) => {
