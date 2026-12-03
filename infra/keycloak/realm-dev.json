@@ -1,0 +1,54 @@
+{
+  "realm": "viagem-rastreada-dev",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "clients": [
+    {
+      "clientId": "viagem-rastreada-web",
+      "name": "Viagem Rastreada Web",
+      "enabled": true,
+      "publicClient": true,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": true,
+      "redirectUris": ["http://localhost:5173/*", "http://localhost:5174/*", "http://localhost:5175/*"],
+      "webOrigins": ["http://localhost:5173", "http://localhost:5174", "http://localhost:5175"],
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "org-claim-mapper",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "org",
+            "claim.name": "org",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "dev.admin@viagemrastreada.local",
+      "email": "dev.admin@viagemrastreada.local",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Admin",
+      "lastName": "Dev",
+      "attributes": {
+        "org": ["00000000-0000-4000-8000-000000000001"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "DevPassword123!",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

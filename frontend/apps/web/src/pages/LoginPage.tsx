@@ -5,15 +5,56 @@ import { useAuth } from "../contexts/AuthContext";
 
 export function LoginPage() {
   const { session, loginWithToken, loading, error } = useAuth();
+  const [mode, setMode] = useState<"credentials" | "token">("credentials");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [token, setToken] = useState("");
+  const [oidcLoading, setOidcLoading] = useState(false);
+  const [oidcError, setOidcError] = useState<string | null>(null);
   const navigate = useNavigate();
 
   if (session) {
     return <Navigate to="/dashboard" replace />;
   }
 
-  async function handleSubmit(e: FormEvent) {
+  async function handleCredentialsSubmit(e: FormEvent) {
     e.preventDefault();
+    setOidcLoading(true);
+    setOidcError(null);
+    try {
+      const body = new URLSearchParams({
+        grant_type: "password",
+        client_id: import.meta.env.VITE_OIDC_CLIENT_ID ?? "viagem-rastreada-web",
+        username: email.trim(),
+        password,
+      });
+
+      const tokenEndpoint = import.meta.env.VITE_OIDC_TOKEN_URL ?? "/oidc/token";
+      const res = await fetch(tokenEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: body.toString(),
+      });
+
+      const data = await res.json();
+      if (!res.ok || typeof data.access_token !== "string") {
+        throw new Error(data.error_description ?? "Credenciais inválidas ou provedor OIDC indisponível.");
+      }
+
+      const ok = await loginWithToken(data.access_token);
+      if (ok) {
+        navigate("/dashboard", { replace: true });
+      }
+    } catch (err) {
+      setOidcError(err instanceof Error ? err.message : "Falha ao autenticar no provedor OIDC.");
+    } finally {
+      setOidcLoading(false);
+    }
+  }
+
+  async function handleTokenSubmit(e: FormEvent) {
+    e.preventDefault();
+    setOidcError(null);
     const ok = await loginWithToken(token);
     if (ok) {
       navigate("/dashboard", { replace: true });
@@ -91,41 +132,117 @@ export function LoginPage() {
           }}
         >
           <h2 style={{ margin: "0 0 6px", fontSize: 22, color: "#0f172a" }}>Acessar Painel</h2>
-          <p style={{ margin: "0 0 24px", fontSize: 14, color: "#64748b" }}>
-            Informe seu token OIDC Bearer para iniciar a sessão operacional.
+          <p style={{ margin: "0 0 18px", fontSize: 14, color: "#64748b" }}>
+            Autentique-se com seu provedor OIDC (Keycloak) ou informe um Bearer JWT.
           </p>
 
-          <form onSubmit={handleSubmit}>
-            <Input
-              label="Token OIDC (Bearer JWT)"
-              type="password"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="Cole o JWT emitido pelo provedor OIDC"
-              autoComplete="off"
-              required
-            />
-
-            {error && (
-              <div style={{ marginBottom: 16 }}>
-                <ErrorState message={error} />
-              </div>
-            )}
-
-            <Button
-              type="submit"
-              disabled={loading}
+          <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>
+            <button
+              type="button"
+              onClick={() => setMode("credentials")}
               style={{
-                width: "100%",
-                background: "#0284c7",
-                borderColor: "#0284c7",
-                padding: "11px 16px",
-                fontSize: 15,
+                flex: 1,
+                padding: "8px 12px",
+                borderRadius: 6,
+                border: "1px solid #cbd5e1",
+                background: mode === "credentials" ? "#0284c7" : "#f8fafc",
+                color: mode === "credentials" ? "#ffffff" : "#475569",
+                fontWeight: 600,
+                cursor: "pointer",
               }}
             >
-              {loading ? "Validando sessão..." : "Entrar no Painel"}
-            </Button>
-          </form>
+              E-mail e Senha
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("token")}
+              style={{
+                flex: 1,
+                padding: "8px 12px",
+                borderRadius: 6,
+                border: "1px solid #cbd5e1",
+                background: mode === "token" ? "#0284c7" : "#f8fafc",
+                color: mode === "token" ? "#ffffff" : "#475569",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Token JWT
+            </button>
+          </div>
+
+          {mode === "credentials" ? (
+            <form onSubmit={handleCredentialsSubmit}>
+              <Input
+                label="E-mail"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="dev.admin@viagemrastreada.local"
+                required
+              />
+              <Input
+                label="Senha"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Sua senha OIDC"
+                required
+              />
+
+              {(oidcError || error) && (
+                <div style={{ marginBottom: 16 }}>
+                  <ErrorState message={oidcError ?? error ?? ""} />
+                </div>
+              )}
+
+              <Button
+                type="submit"
+                disabled={oidcLoading || loading}
+                style={{
+                  width: "100%",
+                  background: "#0284c7",
+                  borderColor: "#0284c7",
+                  padding: "11px 16px",
+                  fontSize: 15,
+                }}
+              >
+                {oidcLoading || loading ? "Autenticando..." : "Entrar com OIDC"}
+              </Button>
+            </form>
+          ) : (
+            <form onSubmit={handleTokenSubmit}>
+              <Input
+                label="Token OIDC (Bearer JWT)"
+                type="password"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                placeholder="Cole o JWT emitido pelo provedor OIDC"
+                autoComplete="off"
+                required
+              />
+
+              {error && (
+                <div style={{ marginBottom: 16 }}>
+                  <ErrorState message={error} />
+                </div>
+              )}
+
+              <Button
+                type="submit"
+                disabled={loading}
+                style={{
+                  width: "100%",
+                  background: "#0284c7",
+                  borderColor: "#0284c7",
+                  padding: "11px 16px",
+                  fontSize: 15,
+                }}
+              >
+                {loading ? "Validando sessão..." : "Entrar com Token"}
+              </Button>
+            </form>
+          )}
         </div>
       </div>
     </div>

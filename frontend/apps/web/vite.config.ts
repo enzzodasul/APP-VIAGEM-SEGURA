@@ -7,8 +7,14 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/health": "http://localhost:4000",
+      "/me": "http://localhost:4000",
       "/delivery": "http://localhost:4000",
       "/tracking": "http://localhost:4000",
+      "/oidc": {
+        target: "http://localhost:8080/realms/viagem-rastreada-dev/protocol/openid-connect",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/oidc/, ""),
+      },
       "/socket.io": {
         target: "http://localhost:4000",
         ws: true,
