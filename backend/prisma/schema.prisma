@@ -186,6 +186,7 @@ model DriverProfile {
   invites         DriverInvite[]
   commercialMemberships CommercialNetworkMember[]
   commercialInvites     CommercialNetworkInvite[]
+  serviceRequests       ServiceRequest[]
 
   @@unique([userId, organizationId])
   @@index([organizationId, isOnline, isApproved])
@@ -306,6 +307,65 @@ model CommercialNetworkInvite {
   @@index([driverProfileId, status])
 }
 
+enum ServiceRequestOrigin {
+  PERSONAL_NETWORK
+  COMMERCIAL_NETWORK
+}
+
+enum ServiceRequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+  EXPIRED
+}
+
+model ServiceRequest {
+  id               String               @id @default(uuid()) @db.Uuid
+  organizationId   String               @db.Uuid
+  requesterUserId  String               @db.Uuid
+  driverProfileId  String               @db.Uuid
+  origin           ServiceRequestOrigin
+  status           ServiceRequestStatus @default(PENDING)
+  pickupAddress    String
+  pickupLatitude   Decimal              @db.Decimal(9, 6)
+  pickupLongitude  Decimal              @db.Decimal(9, 6)
+  dropoffAddress   String
+  dropoffLatitude  Decimal              @db.Decimal(9, 6)
+  dropoffLongitude Decimal              @db.Decimal(9, 6)
+  notes            String?
+  vehicleType      VehicleType          @default(MOTORCYCLE)
+  deliveryId       String?              @unique @db.Uuid
+  expiresAt        DateTime
+  respondedAt      DateTime?
+  cancelledAt      DateTime?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  driverProfile    DriverProfile        @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  delivery         Delivery?            @relation(fields: [deliveryId], references: [id], onDelete: SetNull)
+  events           ServiceRequestEvent[]
+
+  @@index([driverProfileId, status])
+  @@index([organizationId, status])
+  @@index([requesterUserId, status])
+  @@index([expiresAt, status])
+}
+
+model ServiceRequestEvent {
+  id               String                @id @default(uuid()) @db.Uuid
+  serviceRequestId String                @db.Uuid
+  actorUserId      String                @db.Uuid
+  fromStatus       ServiceRequestStatus?
+  toStatus         ServiceRequestStatus
+  reason           String?
+  createdAt        DateTime              @default(now())
+
+  serviceRequest   ServiceRequest        @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+
+  @@index([serviceRequestId, createdAt])
+}
+
 model Delivery {
   id              String            @id @default(uuid()) @db.Uuid
   organizationId  String            @db.Uuid
@@ -340,6 +400,7 @@ model Delivery {
   events          DeliveryEvent[]
   trackingSessions TrackingSession[]
   locations       LocationSample[]
+  serviceRequest  ServiceRequest?
 
   @@index([organizationId, status, createdAt])
   @@index([trackingCode])
