@@ -3,6 +3,7 @@ import { createApiClient, type DeliveryRecord } from "@viagem-segura/api-client"
 import { DeliveryStatus } from "@viagem-segura/types";
 import { DRIVER_PANEL_TABS, nextDriverPanel, prevDriverPanel, type DriverPanelTab } from "./DriverPanels";
 import { DriverInvitesPanel } from "./DriverInvitesPanel";
+import { DriverCommercialNetworksPanel } from "./DriverCommercialNetworksPanel";
 
 let driverToken: string | null = null;
 const api = createApiClient({
@@ -17,7 +18,7 @@ export function DriverApp() {
   const [tokenInput, setTokenInput] = useState("");
   const [authenticated, setAuthenticated] = useState(false);
   const [activeTab, setActiveTab] = useState<DriverPanelTab>("ENTREGA");
-  const [showInvites, setShowInvites] = useState(false);
+  const [section, setSection] = useState<"panels" | "invites" | "networks">("panels");
   const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([]);
   const [selected, setSelected] = useState<DeliveryRecord | null>(null);
   const [loading, setLoading] = useState(false);
@@ -107,10 +108,17 @@ export function DriverApp() {
         <div style={{ display: "flex", gap: 8 }}>
           <button
             type="button"
-            onClick={() => setShowInvites((v) => !v)}
-            style={{ background: showInvites ? "#0284c7" : "transparent", color: "#fff", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
+            onClick={() => setSection((s) => (s === "invites" ? "panels" : "invites"))}
+            style={{ background: section === "invites" ? "#0284c7" : "transparent", color: "#fff", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
           >
-            {showInvites ? "Painéis" : "Convites"}
+            {section === "invites" ? "Painéis" : "Convites"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSection((s) => (s === "networks" ? "panels" : "networks"))}
+            style={{ background: section === "networks" ? "#0284c7" : "transparent", color: "#fff", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
+          >
+            {section === "networks" ? "Painéis" : "Redes"}
           </button>
           <button
             type="button"
@@ -153,8 +161,10 @@ export function DriverApp() {
 
         {error && <div style={{ padding: 10, marginBottom: 12, borderRadius: 6, background: "#fee2e2", color: "#b91c1c", fontSize: 13 }}>{error}</div>}
 
-        {showInvites ? (
+        {section === "invites" ? (
           <DriverInvitesPanel getToken={() => driverToken} />
+        ) : section === "networks" ? (
+          <DriverCommercialNetworksPanel getToken={() => driverToken} />
         ) : (
           <>
             {activeTab === "MAPA" && (

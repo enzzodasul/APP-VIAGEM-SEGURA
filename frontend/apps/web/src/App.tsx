@@ -7,6 +7,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { DeliveriesPage } from "./pages/DeliveriesPage";
 import { DeliveryDetailPage } from "./pages/DeliveryDetailPage";
 import { TrackingPage } from "./pages/TrackingPage";
+import { CommercialNetworkPage } from "./pages/CommercialNetworkPage";
 import { ModulePlaceholderPage } from "./pages/ModulePlaceholderPage";
 import { ErrorState } from "./components/ui";
 import { MembershipRole as Role } from "@viagem-segura/types";
@@ -74,7 +75,7 @@ export function App() {
               path="/drivers"
               element={
                 <ProtectedRoute allowedRoles={OPS_ROLES}>
-                  <ModulePlaceholderPage title="Gestão de Motoristas" backendDependency="GET/POST /drivers (listagem e aprovação de DriverProfile)" />
+                  <CommercialNetworkPage />
                 </ProtectedRoute>
               }
             />

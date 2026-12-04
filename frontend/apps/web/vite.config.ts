@@ -10,6 +10,7 @@ export default defineConfig({
       "/me": "http://localhost:4000",
       "/delivery": "http://localhost:4000",
       "/tracking": "http://localhost:4000",
+      "/commercial-network": "http://localhost:4000",
       "/oidc": {
         target: "http://localhost:8080/realms/viagem-rastreada-dev/protocol/openid-connect",
         changeOrigin: true,
