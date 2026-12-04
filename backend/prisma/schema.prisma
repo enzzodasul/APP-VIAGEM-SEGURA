@@ -184,6 +184,8 @@ model DriverProfile {
   locations       LocationSample[]
   connections     DriverConnection[]
   invites         DriverInvite[]
+  commercialMemberships CommercialNetworkMember[]
+  commercialInvites     CommercialNetworkInvite[]
 
   @@unique([userId, organizationId])
   @@index([organizationId, isOnline, isApproved])
@@ -234,6 +236,74 @@ model DriverInvite {
 
   @@index([driverProfileId, revokedAt])
   @@index([expiresAt])
+}
+
+enum CommercialMemberStatus {
+  ACTIVE
+  REMOVED
+  BLOCKED
+}
+
+enum CommercialInviteStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  REVOKED
+  EXPIRED
+}
+
+model CommercialNetworkMember {
+  id              String                 @id @default(uuid()) @db.Uuid
+  organizationId  String                 @db.Uuid
+  driverProfileId String                 @db.Uuid
+  status          CommercialMemberStatus @default(ACTIVE)
+  joinedAt        DateTime               @default(now())
+  removedAt       DateTime?
+  removedByUserId String?                @db.Uuid
+  blockedAt       DateTime?
+  blockedByUserId String?                @db.Uuid
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  driverProfile   DriverProfile          @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  events          CommercialNetworkEvent[]
+
+  @@unique([organizationId, driverProfileId])
+  @@index([organizationId, status])
+  @@index([driverProfileId, status])
+}
+
+model CommercialNetworkEvent {
+  id          String                  @id @default(uuid()) @db.Uuid
+  memberId    String                  @db.Uuid
+  actorUserId String                  @db.Uuid
+  fromStatus  CommercialMemberStatus?
+  toStatus    CommercialMemberStatus
+  reason      String?
+  createdAt   DateTime                @default(now())
+
+  member      CommercialNetworkMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([memberId, createdAt])
+}
+
+model CommercialNetworkInvite {
+  id              String                 @id @default(uuid()) @db.Uuid
+  organizationId  String                 @db.Uuid
+  driverProfileId String                 @db.Uuid
+  invitedByUserId String                 @db.Uuid
+  tokenHash       String                 @unique
+  status          CommercialInviteStatus @default(PENDING)
+  expiresAt       DateTime
+  respondedAt     DateTime?
+  revokedAt       DateTime?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  driverProfile   DriverProfile          @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, driverProfileId, status])
+  @@index([driverProfileId, status])
 }
 
 model Delivery {
