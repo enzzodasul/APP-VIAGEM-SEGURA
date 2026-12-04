@@ -5,6 +5,7 @@ const prisma = new PrismaClient();
 
 const DEV_ORG_ID = "00000000-0000-4000-8000-000000000001";
 const DEV_USER_ID = "59d8ea09-fb55-42bd-af1d-8167f1c84586";
+const DEV_CUSTOMER_PROFILE_ID = "00000000-0000-4000-8000-000000000020";
 
 async function main() {
   const org = await prisma.organization.upsert({
@@ -47,12 +48,28 @@ async function main() {
     },
   });
 
+  const customerProfile = await prisma.customerProfile.upsert({
+    where: {
+      userId_organizationId: {
+        userId: user.id,
+        organizationId: org.id,
+      },
+    },
+    update: {},
+    create: {
+      id: DEV_CUSTOMER_PROFILE_ID,
+      userId: user.id,
+      organizationId: org.id,
+    },
+  });
+
   console.log("Seed de desenvolvimento concluído:", {
     organizationId: org.id,
     userId: user.id,
     email: user.email,
     membershipRole: membership.role,
     membershipStatus: membership.status,
+    customerProfileId: customerProfile.id,
   });
 }
 
