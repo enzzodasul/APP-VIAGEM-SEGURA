@@ -49,6 +49,42 @@
           "temporary": false
         }
       ]
+    },
+    {
+      "username": "dev.driver@viagemrastreada.local",
+      "email": "dev.driver@viagemrastreada.local",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Driver",
+      "lastName": "Dev",
+      "attributes": {
+        "org": ["00000000-0000-4000-8000-000000000001"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "DevPassword123!",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "dev.customer@viagemrastreada.local",
+      "email": "dev.customer@viagemrastreada.local",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Customer",
+      "lastName": "Dev",
+      "attributes": {
+        "org": ["00000000-0000-4000-8000-000000000001"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "DevPassword123!",
+          "temporary": false
+        }
+      ]
     }
   ]
 }

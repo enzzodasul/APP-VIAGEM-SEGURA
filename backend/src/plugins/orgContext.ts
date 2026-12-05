@@ -20,15 +20,23 @@ const orgContextPluginAsync: FastifyPluginAsync = async (fastify) => {
     }
 
     // Resolve membership (organization + role) from the database
-    const membership = await fastify.prisma.membership.findUnique({
-      where: {
-        userId_organizationId: {
-          userId: user.sub,
-          organizationId: user.orgClaim ?? "",
-        },
-      },
-      select: { organizationId: true, role: true, status: true },
-    });
+    const membership = user.orgClaim
+      ? await fastify.prisma.membership.findUnique({
+          where: {
+            userId_organizationId: {
+              userId: user.sub,
+              organizationId: user.orgClaim,
+            },
+          },
+          select: { organizationId: true, role: true, status: true },
+        })
+      : await fastify.prisma.membership.findFirst({
+          where: {
+            userId: user.sub,
+            status: "ACTIVE",
+          },
+          select: { organizationId: true, role: true, status: true },
+        });
 
     if (!membership || (membership.status && membership.status !== "ACTIVE")) {
       return reply
