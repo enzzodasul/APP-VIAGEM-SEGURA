@@ -4,7 +4,7 @@ import { Button, ErrorState, Input } from "../components/ui";
 import { useAuth } from "../contexts/AuthContext";
 
 export function LoginPage() {
-  const { session, loginWithToken, loading, error } = useAuth();
+  const { session, loginWithToken, loginWithOidcTokens, loading, error } = useAuth();
   const [mode, setMode] = useState<"credentials" | "token">("credentials");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -41,7 +41,7 @@ export function LoginPage() {
         throw new Error(data.error_description ?? "Credenciais inválidas ou provedor OIDC indisponível.");
       }
 
-      const ok = await loginWithToken(data.access_token);
+      const ok = await loginWithOidcTokens(data.access_token, data.refresh_token, data.expires_in);
       if (ok) {
         navigate("/dashboard", { replace: true });
       }

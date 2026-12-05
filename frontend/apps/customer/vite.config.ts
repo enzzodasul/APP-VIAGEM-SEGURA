@@ -12,6 +12,11 @@ export default defineConfig({
       "/driver-invites": "http://localhost:4000",
       "/driver-network": "http://localhost:4000",
       "/service-requests": "http://localhost:4000",
+      "/oidc": {
+        target: "http://localhost:8080/realms/viagem-rastreada-dev/protocol/openid-connect",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/oidc/, ""),
+      },
     },
   },
 });

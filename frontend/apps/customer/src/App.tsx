@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createApiClient, type DeliveryRecord, type DeliveryTrackingResponse } from "@viagem-segura/api-client";
 import { formatDeliveryStatusLabel } from "./CustomerDelivery";
 import { CustomerInvitePanel } from "./CustomerInvitePanel";
@@ -14,28 +14,117 @@ const api = createApiClient({
 });
 
 export function CustomerApp() {
+  const [mode, setMode] = useState<"credentials" | "token">("credentials");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [tokenInput, setTokenInput] = useState("");
   const [authenticated, setAuthenticated] = useState(false);
   const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([]);
   const [tracking, setTracking] = useState<DeliveryTrackingResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const refreshTokenRef = useRef<string | null>(null);
+  const refreshTimerRef = useRef<number | null>(null);
+
+  function clearRefreshTimer() {
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
+  }
+
+  function scheduleRefresh(refreshToken: string, expiresInSeconds: number) {
+    clearRefreshTimer();
+    refreshTokenRef.current = refreshToken;
+    const delayMs = Math.max(10_000, (expiresInSeconds - 30) * 1000);
+    refreshTimerRef.current = window.setTimeout(async () => {
+      const currentRefresh = refreshTokenRef.current;
+      if (!currentRefresh) return;
+      try {
+        const tokenEndpoint = import.meta.env.VITE_OIDC_TOKEN_URL ?? "/oidc/token";
+        const body = new URLSearchParams({
+          grant_type: "refresh_token",
+          client_id: import.meta.env.VITE_OIDC_CLIENT_ID ?? "viagem-rastreada-web",
+          refresh_token: currentRefresh,
+        });
+        const res = await fetch(tokenEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: body.toString(),
+        });
+        const data = (await res.json()) as {
+          access_token?: string;
+          refresh_token?: string;
+          expires_in?: number;
+        };
+        if (!res.ok || typeof data.access_token !== "string") {
+          throw new Error("Falha ao renovar token OIDC.");
+        }
+        customerToken = data.access_token;
+        if (data.refresh_token) {
+          scheduleRefresh(data.refresh_token, data.expires_in ?? 300);
+        }
+      } catch {
+        clearRefreshTimer();
+        refreshTokenRef.current = null;
+        customerToken = null;
+        setAuthenticated(false);
+        setError("Sessão expirada. Faça login novamente.");
+      }
+    }, delayMs);
+  }
+
+  useEffect(() => () => clearRefreshTimer(), []);
+
+  async function completeLogin(accessToken: string, refreshToken?: string, expiresIn?: number) {
+    customerToken = accessToken.trim();
+    await api.getMe();
+    const res = await api.listDeliveries({ limit: 20 });
+    setDeliveries(res.deliveries);
+    if (res.deliveries[0]) {
+      const trk = await api.getDeliveryTracking(res.deliveries[0].id);
+      setTracking(trk);
+    }
+    if (refreshToken) {
+      scheduleRefresh(refreshToken, expiresIn ?? 300);
+    }
+    setAuthenticated(true);
+  }
 
   async function handleLogin(e: FormEvent) {
     e.preventDefault();
     setLoading(true);
     setError(null);
-    customerToken = tokenInput.trim();
     try {
-      await api.getMe();
-      const res = await api.listDeliveries({ limit: 20 });
-      setDeliveries(res.deliveries);
-      if (res.deliveries[0]) {
-        const trk = await api.getDeliveryTracking(res.deliveries[0].id);
-        setTracking(trk);
+      if (mode === "credentials") {
+        const tokenEndpoint = import.meta.env.VITE_OIDC_TOKEN_URL ?? "/oidc/token";
+        const body = new URLSearchParams({
+          grant_type: "password",
+          client_id: import.meta.env.VITE_OIDC_CLIENT_ID ?? "viagem-rastreada-web",
+          username: email.trim(),
+          password,
+        });
+        const res = await fetch(tokenEndpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: body.toString(),
+        });
+        const data = (await res.json()) as {
+          access_token?: string;
+          refresh_token?: string;
+          expires_in?: number;
+          error_description?: string;
+        };
+        if (!res.ok || typeof data.access_token !== "string") {
+          throw new Error(data.error_description ?? "Credenciais inválidas ou provedor OIDC indisponível.");
+        }
+        await completeLogin(data.access_token, data.refresh_token, data.expires_in);
+      } else {
+        await completeLogin(tokenInput);
       }
-      setAuthenticated(true);
     } catch (err) {
+      clearRefreshTimer();
+      refreshTokenRef.current = null;
       customerToken = null;
       setError(err instanceof Error ? err.message : "Falha na autenticação.");
     } finally {
@@ -47,16 +136,45 @@ export function CustomerApp() {
     return (
       <div style={{ maxWidth: 420, margin: "40px auto", padding: 24, background: "#fff", borderRadius: 12, border: "1px solid #e2e8f0" }}>
         <h1 style={{ margin: "0 0 8px", fontSize: 20, color: "#0f172a" }}>Viagem Rastreada</h1>
-        <p style={{ margin: "0 0 16px", fontSize: 13, color: "#64748b" }}>Acompanhe suas entregas autorizadas.</p>
+        <p style={{ margin: "0 0 12px", fontSize: 13, color: "#64748b" }}>Acompanhe suas entregas autorizadas.</p>
+        <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+          <button type="button" onClick={() => setMode("credentials")} style={{ flex: 1, padding: 8, borderRadius: 6, border: "1px solid #cbd5e1", background: mode === "credentials" ? "#0284c7" : "#f8fafc", color: mode === "credentials" ? "#fff" : "#475569", fontWeight: 600 }}>
+            E-mail e Senha
+          </button>
+          <button type="button" onClick={() => setMode("token")} style={{ flex: 1, padding: 8, borderRadius: 6, border: "1px solid #cbd5e1", background: mode === "token" ? "#0284c7" : "#f8fafc", color: mode === "token" ? "#fff" : "#475569", fontWeight: 600 }}>
+            Token JWT
+          </button>
+        </div>
         <form onSubmit={handleLogin} style={{ display: "grid", gap: 12 }}>
-          <input
-            type="password"
-            value={tokenInput}
-            onChange={(e) => setTokenInput(e.target.value)}
-            placeholder="Token OIDC Bearer"
-            required
-            style={{ padding: 10, borderRadius: 6, border: "1px solid #cbd5e1" }}
-          />
+          {mode === "credentials" ? (
+            <>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="E-mail OIDC"
+                required
+                style={{ padding: 10, borderRadius: 6, border: "1px solid #cbd5e1" }}
+              />
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Senha"
+                required
+                style={{ padding: 10, borderRadius: 6, border: "1px solid #cbd5e1" }}
+              />
+            </>
+          ) : (
+            <input
+              type="password"
+              value={tokenInput}
+              onChange={(e) => setTokenInput(e.target.value)}
+              placeholder="Token OIDC Bearer"
+              required
+              style={{ padding: 10, borderRadius: 6, border: "1px solid #cbd5e1" }}
+            />
+          )}
           {error && <div style={{ color: "#b91c1c", fontSize: 13 }}>{error}</div>}
           <button type="submit" disabled={loading} style={{ padding: 10, borderRadius: 6, background: "#0284c7", color: "#fff", border: "none", fontWeight: 600 }}>
             {loading ? "Validando..." : "Acessar Entregas"}

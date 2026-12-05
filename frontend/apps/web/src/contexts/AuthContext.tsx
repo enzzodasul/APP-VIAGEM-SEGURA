@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AuthMeResponse } from "@viagem-segura/api-client";
 import type { MembershipRole } from "@viagem-segura/types";
 import { apiClient, setApiToken, setUnauthorizedHandler } from "../services/api";
@@ -8,6 +8,7 @@ interface AuthState {
   loading: boolean;
   error: string | null;
   loginWithToken: (token: string) => Promise<boolean>;
+  loginWithOidcTokens: (accessToken: string, refreshToken?: string, expiresIn?: number) => Promise<boolean>;
   logout: () => void;
   hasRole: (allowed: MembershipRole[] | "PUBLIC") => boolean;
 }
@@ -18,43 +19,113 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthMeResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const refreshTokenRef = useRef<string | null>(null);
+  const refreshTimerRef = useRef<number | null>(null);
+
+  const clearRefreshTimer = useCallback(() => {
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
+  }, []);
 
   const logout = useCallback(() => {
+    clearRefreshTimer();
+    refreshTokenRef.current = null;
     setApiToken(null);
     setSession(null);
     setError(null);
-  }, []);
+  }, [clearRefreshTimer]);
+
+  const scheduleRefresh = useCallback(
+    (refreshToken: string, expiresInSeconds: number) => {
+      clearRefreshTimer();
+      refreshTokenRef.current = refreshToken;
+      const delayMs = Math.max(10_000, (expiresInSeconds - 30) * 1000);
+      refreshTimerRef.current = window.setTimeout(async () => {
+        const currentRefresh = refreshTokenRef.current;
+        if (!currentRefresh) return;
+        try {
+          const tokenEndpoint = import.meta.env.VITE_OIDC_TOKEN_URL ?? "/oidc/token";
+          const body = new URLSearchParams({
+            grant_type: "refresh_token",
+            client_id: import.meta.env.VITE_OIDC_CLIENT_ID ?? "viagem-rastreada-web",
+            refresh_token: currentRefresh,
+          });
+          const res = await fetch(tokenEndpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: body.toString(),
+          });
+          const data = (await res.json()) as {
+            access_token?: string;
+            refresh_token?: string;
+            expires_in?: number;
+          };
+          if (!res.ok || typeof data.access_token !== "string") {
+            throw new Error("Falha ao renovar token OIDC.");
+          }
+          setApiToken(data.access_token);
+          if (data.refresh_token) {
+            scheduleRefresh(data.refresh_token, data.expires_in ?? 300);
+          }
+        } catch {
+          logout();
+          setError("Sessão expirada. Faça login novamente.");
+        }
+      }, delayMs);
+    },
+    [clearRefreshTimer, logout],
+  );
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      clearRefreshTimer();
+      refreshTokenRef.current = null;
       setSession(null);
       setError("Sessão expirada ou não autorizada. Faça login novamente.");
     });
-    return () => setUnauthorizedHandler(null);
-  }, []);
+    return () => {
+      clearRefreshTimer();
+      setUnauthorizedHandler(null);
+    };
+  }, [clearRefreshTimer]);
 
-  const loginWithToken = useCallback(async (token: string): Promise<boolean> => {
-    const trimmed = token.trim();
-    if (!trimmed) {
-      setError("Informe um token OIDC Bearer válido.");
-      return false;
-    }
-    setLoading(true);
-    setError(null);
-    setApiToken(trimmed);
-    try {
-      const me = await apiClient.getMe();
-      setSession(me);
-      return true;
-    } catch (err) {
-      setApiToken(null);
-      setSession(null);
-      setError(err instanceof Error ? err.message : "Falha ao validar sessão na API.");
-      return false;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loginWithOidcTokens = useCallback(
+    async (accessToken: string, refreshToken?: string, expiresIn?: number): Promise<boolean> => {
+      const trimmed = accessToken.trim();
+      if (!trimmed) {
+        setError("Informe um token OIDC Bearer válido.");
+        return false;
+      }
+      setLoading(true);
+      setError(null);
+      setApiToken(trimmed);
+      try {
+        const me = await apiClient.getMe();
+        setSession(me);
+        if (refreshToken) {
+          scheduleRefresh(refreshToken, expiresIn ?? 300);
+        }
+        return true;
+      } catch (err) {
+        clearRefreshTimer();
+        refreshTokenRef.current = null;
+        setApiToken(null);
+        setSession(null);
+        setError(err instanceof Error ? err.message : "Falha ao validar sessão na API.");
+        return false;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [clearRefreshTimer, scheduleRefresh],
+  );
+
+  const loginWithToken = useCallback(
+    async (token: string): Promise<boolean> => loginWithOidcTokens(token),
+    [loginWithOidcTokens],
+  );
 
   const hasRole = useCallback(
     (allowed: MembershipRole[] | "PUBLIC") => {
@@ -66,7 +137,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <AuthContext.Provider value={{ session, loading, error, loginWithToken, logout, hasRole }}>
+    <AuthContext.Provider value={{ session, loading, error, loginWithToken, loginWithOidcTokens, logout, hasRole }}>
       {children}
     </AuthContext.Provider>
   );
