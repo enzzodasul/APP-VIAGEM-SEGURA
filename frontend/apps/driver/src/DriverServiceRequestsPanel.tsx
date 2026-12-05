@@ -29,10 +29,18 @@ export function DriverServiceRequestsPanel({ getToken }: { getToken: () => strin
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/service-requests/driver/received", { headers: authHeaders() });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message ?? "Erro ao carregar solicitações.");
+      const [reqRes, profileRes] = await Promise.all([
+        fetch("/service-requests/driver/received", { headers: authHeaders() }),
+        fetch("/driver-profile/me", { headers: authHeaders() }),
+      ]);
+      const data = await reqRes.json();
+      if (!reqRes.ok) throw new Error(data.message ?? "Erro ao carregar solicitações.");
       setRequests(data.serviceRequests ?? []);
+
+      if (profileRes.ok) {
+        const profileData = await profileRes.json();
+        setIsOnline(Boolean(profileData.profile?.isOnline));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao carregar solicitações.");
     } finally {
