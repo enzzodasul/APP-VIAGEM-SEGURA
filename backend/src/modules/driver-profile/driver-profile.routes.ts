@@ -144,6 +144,39 @@ export const driverProfileRoutes: FastifyPluginAsync = async (fastify) => {
     return reply.code(200).send({ profile: updated });
   });
 
+  // PATCH /driver-profile/me/availability
+  fastify.patch("/me/availability", async (request, reply) => {
+    const user = request.user;
+    const org = request.org;
+    if (!user || !org) {
+      return reply.code(401).send({ error: "UNAUTHORIZED", message: "Autenticação necessária." });
+    }
+    if (org.role !== MembershipRole.DRIVER) {
+      return reply.code(403).send({ error: "FORBIDDEN", message: "Apenas motoristas podem alterar disponibilidade." });
+    }
+
+    const bodySchema = z.object({ isOnline: z.boolean() });
+    const parsed = bodySchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "BAD_REQUEST", message: "Campo isOnline booleano é obrigatório." });
+    }
+
+    const existing = await fastify.prisma.driverProfile.findUnique({
+      where: { userId_organizationId: { userId: user.sub, organizationId: org.id } },
+    });
+    if (!existing) {
+      return reply.code(404).send({ error: "NOT_FOUND", message: "Perfil de motorista não encontrado." });
+    }
+
+    const updated = await fastify.prisma.driverProfile.update({
+      where: { id: existing.id },
+      data: { isOnline: parsed.data.isOnline },
+      select: { id: true, isOnline: true, isApproved: true },
+    });
+
+    return reply.code(200).send({ availability: updated });
+  });
+
   // POST /driver-profile/me/connection-code/regenerate
   fastify.post("/me/connection-code/regenerate", async (request, reply) => {
     const user = request.user;

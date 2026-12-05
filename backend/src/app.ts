@@ -14,6 +14,7 @@ import { driverProfileRoutes } from "./modules/driver-profile/driver-profile.rou
 import { driverNetworkRoutes } from "./modules/driver-network/driver-network.routes.js";
 import { driverInvitesRoutes } from "./modules/driver-invites/driver-invites.routes.js";
 import { commercialNetworkRoutes } from "./modules/commercial-network/commercial-network.routes.js";
+import { serviceRequestsRoutes } from "./modules/service-requests/service-requests.routes.js";
 import { aclPlugin } from "./plugins/acl.js";
 
 export interface BuildAppOptions extends FastifyServerOptions {
@@ -91,6 +92,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(driverNetworkRoutes, { prefix: "/driver-network" });
   await app.register(driverInvitesRoutes, { prefix: "/driver-invites" });
   await app.register(commercialNetworkRoutes, { prefix: "/commercial-network" });
+  await app.register(serviceRequestsRoutes, { prefix: "/service-requests" });
 
   // Authenticated session context endpoint
   app.get("/me", async (request, reply) => {
