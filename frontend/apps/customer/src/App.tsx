@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { createApiClient, type DeliveryRecord, type DeliveryTrackingResponse } from "@viagem-segura/api-client";
 import { formatDeliveryStatusLabel } from "./CustomerDelivery";
 import { CustomerInvitePanel } from "./CustomerInvitePanel";
+import { CustomerServiceRequestsPanel } from "./CustomerServiceRequestsPanel";
 
 let customerToken: string | null = null;
 const api = createApiClient({
@@ -83,6 +84,7 @@ export function CustomerApp() {
 
       <main style={{ padding: 16, display: "grid", gap: 12 }}>
         <CustomerInvitePanel getToken={() => customerToken} />
+        <CustomerServiceRequestsPanel getToken={() => customerToken} />
         {deliveries.length === 0 ? (
           <div style={{ background: "#fff", padding: 16, borderRadius: 10, border: "1px solid #e2e8f0", color: "#64748b" }}>
             Nenhuma entrega encontrada para sua conta.

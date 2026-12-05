@@ -12,6 +12,8 @@ export default defineConfig({
       "/driver-invites": "http://localhost:4000",
       "/driver-network": "http://localhost:4000",
       "/commercial-network": "http://localhost:4000",
+      "/service-requests": "http://localhost:4000",
+      "/driver-profile": "http://localhost:4000",
     },
   },
 });

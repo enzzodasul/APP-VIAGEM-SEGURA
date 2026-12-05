@@ -4,6 +4,7 @@ import { DeliveryStatus } from "@viagem-segura/types";
 import { DRIVER_PANEL_TABS, nextDriverPanel, prevDriverPanel, type DriverPanelTab } from "./DriverPanels";
 import { DriverInvitesPanel } from "./DriverInvitesPanel";
 import { DriverCommercialNetworksPanel } from "./DriverCommercialNetworksPanel";
+import { DriverServiceRequestsPanel } from "./DriverServiceRequestsPanel";
 
 let driverToken: string | null = null;
 const api = createApiClient({
@@ -18,7 +19,7 @@ export function DriverApp() {
   const [tokenInput, setTokenInput] = useState("");
   const [authenticated, setAuthenticated] = useState(false);
   const [activeTab, setActiveTab] = useState<DriverPanelTab>("ENTREGA");
-  const [section, setSection] = useState<"panels" | "invites" | "networks">("panels");
+  const [section, setSection] = useState<"panels" | "invites" | "networks" | "requests">("panels");
   const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([]);
   const [selected, setSelected] = useState<DeliveryRecord | null>(null);
   const [loading, setLoading] = useState(false);
@@ -122,6 +123,13 @@ export function DriverApp() {
           </button>
           <button
             type="button"
+            onClick={() => setSection((s) => (s === "requests" ? "panels" : "requests"))}
+            style={{ background: section === "requests" ? "#0284c7" : "transparent", color: "#fff", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
+          >
+            {section === "requests" ? "Painéis" : "Solicitações"}
+          </button>
+          <button
+            type="button"
             onClick={() => {
               driverToken = null;
               setAuthenticated(false);
@@ -165,6 +173,8 @@ export function DriverApp() {
           <DriverInvitesPanel getToken={() => driverToken} />
         ) : section === "networks" ? (
           <DriverCommercialNetworksPanel getToken={() => driverToken} />
+        ) : section === "requests" ? (
+          <DriverServiceRequestsPanel getToken={() => driverToken} />
         ) : (
           <>
             {activeTab === "MAPA" && (
