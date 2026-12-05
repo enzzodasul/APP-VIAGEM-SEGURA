@@ -7,11 +7,13 @@
 O Viagem Rastreada conecta clientes, motoristas independentes e estabelecimentos em uma plataforma própria, sem dependência obrigatória de marketplaces externos.
 
 ### Funcionalidades Implementadas (Base Atual)
+
 - **Backend (Fastify + Prisma + PostgreSQL + Socket.IO)**: Autenticação OIDC/JWT, RBAC, ACL, isolamento multiempresa, CRUD e ciclo de vida de entregas, atribuição de motoristas, sessões GPS, streaming em tempo real via Socket.IO e inicialização opcional do Redis (`REDIS_ENABLED`).
 - **Painel Web (`frontend/apps/web`)**: React + Vite com Login OIDC, Dashboard operacional, Gestão de Entregas com paginação, Detalhes da Entrega e `TrackingPage` com mapa Leaflet e Socket.IO em tempo real.
 - **Apps Mobile Web/PWA (`frontend/apps/driver` e `frontend/apps/customer`)**: Estruturas executáveis React + Vite com autenticação OIDC, navegação em 3 painéis no entregador (`MAPA`, `ENTREGA`, `CHAT` preparado) e acompanhamento de entregas autorizadas no cliente.
 
 ### Visão em Evolução (Versão 1.5.0)
+
 - **Módulo `driver-network`**: Redes pessoais (conexão cliente-motorista por usuário exclusivo, QR Code, link/código de convite com consentimento explícito) e redes comerciais (estabelecimentos gerenciando equipes privadas de motoristas).
 - **Perfil Profissional Independente do Motorista**: Identidade própria, visibilidade controlada pelo motorista e participação em múltiplas redes comerciais.
 - **Solicitações de Serviços**: Fluxo independente entre conexão, disponibilidade e contratação de serviço.
@@ -183,17 +185,17 @@ A implementação dependerá dos recursos, das permissões e da documentação o
 
 ## Tecnologias
 
-| Área | Tecnologia |
-|---|---|
-| Backend | Node.js, Fastify e TypeScript |
-| ORM | Prisma |
-| Banco de dados | PostgreSQL |
-| Tempo real | Socket.IO / WebSocket |
-| Cache e distribuição | Redis |
-| Validação | Zod |
-| Frontend Web | React, Vite e TypeScript |
-| Aplicativos móveis | Expo e React Native |
-| Infraestrutura | Docker e Docker Compose |
+| Área                 | Tecnologia                    |
+| -------------------- | ----------------------------- |
+| Backend              | Node.js, Fastify e TypeScript |
+| ORM                  | Prisma                        |
+| Banco de dados       | PostgreSQL                    |
+| Tempo real           | Socket.IO / WebSocket         |
+| Cache e distribuição | Redis                         |
+| Validação            | Zod                           |
+| Frontend Web         | React, Vite e TypeScript      |
+| Aplicativos móveis   | Expo e React Native           |
+| Infraestrutura       | Docker e Docker Compose       |
 
 ## Execução Local
 
