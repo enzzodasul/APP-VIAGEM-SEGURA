@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Badge, Button, Card, EmptyState, ErrorState, Input, Loading, type BadgeTone } from "../components/ui";
+import { CommercialServiceRequestsSection } from "../components/CommercialServiceRequestsSection";
 import { getApiToken } from "../services/api";
 
 interface CommercialMember {
@@ -243,6 +244,8 @@ export function CommercialNetworkPage() {
           </ul>
         )}
       </Card>
+
+      <CommercialServiceRequestsSection members={members} />
     </div>
   );
 }
