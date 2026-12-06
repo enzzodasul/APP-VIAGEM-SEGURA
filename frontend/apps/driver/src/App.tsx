@@ -28,6 +28,9 @@ export function DriverApp() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [gpsStatus, setGpsStatus] = useState<string>("Aguardando envio manual");
+  const [trackingSessionId, setTrackingSessionId] = useState<string | null>(null);
+  const watchIdRef = useRef<number | null>(null);
+  const inFlightLocationRef = useRef(false);
   const refreshTokenRef = useRef<string | null>(null);
   const refreshTimerRef = useRef<number | null>(null);
 
@@ -79,7 +82,29 @@ export function DriverApp() {
     }, delayMs);
   }
 
-  useEffect(() => () => clearRefreshTimer(), []);
+  function stopGpsWatch(notifyBackend = true) {
+    if (watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+    const activeSessionId = trackingSessionId;
+    setTrackingSessionId(null);
+    if (notifyBackend && activeSessionId && driverToken) {
+      void fetch(`/tracking/sessions/${encodeURIComponent(activeSessionId)}/stop`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${driverToken}`, "Content-Type": "application/json" },
+        body: "{}",
+      });
+    }
+  }
+
+  useEffect(() => () => {
+    clearRefreshTimer();
+    if (watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+  }, []);
 
   async function completeLogin(accessToken: string, refreshToken?: string, expiresIn?: number) {
     driverToken = accessToken.trim();
@@ -142,6 +167,10 @@ export function DriverApp() {
       const res = await api.transitionDelivery(selected.id, { targetStatus });
       setSelected(res.delivery);
       setDeliveries((prev) => prev.map((d) => (d.id === res.delivery.id ? res.delivery : d)));
+      if (res.delivery.status !== DeliveryStatus.IN_TRANSIT && trackingSessionId) {
+        stopGpsWatch(false);
+        setGpsStatus("Rastreamento encerrado.");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Falha ao atualizar status.");
     } finally {
@@ -149,23 +178,77 @@ export function DriverApp() {
     }
   }
 
-  function handleSendGps() {
+  async function handleSendGps() {
+    if (trackingSessionId) {
+      stopGpsWatch(true);
+      setGpsStatus("Rastreamento encerrado.");
+      return;
+    }
+    if (!selected || selected.status !== DeliveryStatus.IN_TRANSIT) {
+      setGpsStatus("Selecione uma entrega em IN_TRANSIT para iniciar o rastreamento.");
+      return;
+    }
     if (!navigator.geolocation) {
       setGpsStatus("Geolocalização não suportada neste dispositivo.");
       return;
     }
-    setGpsStatus("Obtendo coordenadas reais...");
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setGpsStatus(
-          `Posição obtida: ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)} (precisão ${Math.round(pos.coords.accuracy)}m)`,
-        );
-      },
-      (err) => {
-        setGpsStatus(`Permissão ou erro de GPS: ${err.message}`);
-      },
-      { enableHighAccuracy: true, timeout: 10000 },
-    );
+    setGpsStatus("Iniciando rastreamento...");
+    try {
+      const startRes = await fetch(`/tracking/deliveries/${encodeURIComponent(selected.id)}/start`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(driverToken ? { Authorization: `Bearer ${driverToken}` } : {}),
+        },
+        body: "{}",
+      });
+      const startData = await startRes.json();
+      if (!startRes.ok || !startData.session?.id) {
+        throw new Error(startData.message ?? "Não foi possível iniciar a sessão de rastreamento.");
+      }
+      const sessionId = startData.session.id as string;
+      setTrackingSessionId(sessionId);
+      setGpsStatus("Rastreamento ativo — aguardando permissão/posição...");
+
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        async (pos) => {
+          if (inFlightLocationRef.current) return;
+          inFlightLocationRef.current = true;
+          setGpsStatus("Enviando posição...");
+          try {
+            const locRes = await fetch(`/tracking/sessions/${encodeURIComponent(sessionId)}/locations`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                ...(driverToken ? { Authorization: `Bearer ${driverToken}` } : {}),
+              },
+              body: JSON.stringify({
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude,
+                accuracy: pos.coords.accuracy,
+              }),
+            });
+            if (!locRes.ok) {
+              const errData = await locRes.json().catch(() => ({}));
+              throw new Error(errData.message ?? "Falha ao enviar posição.");
+            }
+            setGpsStatus(
+              `Rastreamento ativo: ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)} (precisão ${Math.round(pos.coords.accuracy)}m)`,
+            );
+          } catch (err) {
+            setGpsStatus(err instanceof Error ? `Erro ao enviar posição: ${err.message}` : "Conexão perdida ao enviar posição.");
+          } finally {
+            inFlightLocationRef.current = false;
+          }
+        },
+        (err) => {
+          setGpsStatus(`Erro de localização: ${err.message}`);
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 },
+      );
+    } catch (err) {
+      setGpsStatus(err instanceof Error ? err.message : "Erro ao iniciar rastreamento.");
+    }
   }
 
   if (!authenticated) {

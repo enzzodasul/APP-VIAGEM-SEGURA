@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { io, type Socket } from "socket.io-client";
 import { createApiClient, type DeliveryRecord, type DeliveryTrackingResponse } from "@viagem-segura/api-client";
 import { formatDeliveryStatusLabel } from "./CustomerDelivery";
 import { CustomerInvitePanel } from "./CustomerInvitePanel";
@@ -75,6 +76,52 @@ export function CustomerApp() {
   }
 
   useEffect(() => () => clearRefreshTimer(), []);
+
+  useEffect(() => {
+    const primaryDeliveryId = deliveries[0]?.id;
+    if (!authenticated || !primaryDeliveryId || !customerToken) return;
+
+    const socket: Socket = io("/", {
+      auth: { token: customerToken },
+      transports: ["websocket", "polling"],
+    });
+
+    const subscribe = () => {
+      socket.emit("tracking:subscribe", { deliveryId: primaryDeliveryId });
+    };
+
+    socket.on("connect", subscribe);
+    socket.on("tracking:update", (payload: { deliveryId: string; latitude?: number; longitude?: number; lat?: number; lng?: number; capturedAt?: string; receivedAt?: string }) => {
+      if (payload.deliveryId !== primaryDeliveryId) return;
+      const now = new Date().toISOString();
+      setTracking((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          trackingStatus: "ACTIVE",
+          lastUpdatedAt: payload.receivedAt ?? now,
+          lastLocation: {
+            latitude: payload.latitude ?? payload.lat ?? 0,
+            longitude: payload.longitude ?? payload.lng ?? 0,
+            accuracyM: null,
+            capturedAt: payload.capturedAt ?? now,
+            receivedAt: payload.receivedAt ?? now,
+          },
+        };
+      });
+    });
+    socket.on("tracking:closed", (payload: { deliveryId: string }) => {
+      if (payload.deliveryId !== primaryDeliveryId) return;
+      setTracking((prev) => (prev ? { ...prev, trackingStatus: "CLOSED" } : prev));
+    });
+
+    return () => {
+      socket.off("connect", subscribe);
+      socket.off("tracking:update");
+      socket.off("tracking:closed");
+      socket.disconnect();
+    };
+  }, [authenticated, deliveries]);
 
   async function completeLogin(accessToken: string, refreshToken?: string, expiresIn?: number) {
     customerToken = accessToken.trim();

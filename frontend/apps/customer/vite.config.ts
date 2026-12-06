@@ -17,6 +17,10 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/oidc/, ""),
       },
+      "/socket.io": {
+        target: "http://localhost:4000",
+        ws: true,
+      },
     },
   },
 });
