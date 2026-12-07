@@ -1,0 +1,7 @@
+-- AlterTable
+ALTER TABLE "ServiceRequest" ADD COLUMN IF NOT EXISTS "distanceKm" DOUBLE PRECISION;
+ALTER TABLE "ServiceRequest" ADD COLUMN IF NOT EXISTS "routeProvider" VARCHAR(40);
+ALTER TABLE "ServiceRequest" ADD COLUMN IF NOT EXISTS "pricingMode" VARCHAR(20);
+ALTER TABLE "ServiceRequest" ADD COLUMN IF NOT EXISTS "pricePerKmCents" INTEGER;
+ALTER TABLE "ServiceRequest" ADD COLUMN IF NOT EXISTS "minimumFeeCents" INTEGER;
+ALTER TABLE "ServiceRequest" ADD COLUMN IF NOT EXISTS "estimatedPriceCents" INTEGER;

@@ -141,6 +141,41 @@ export const serviceRequestsRoutes: FastifyPluginAsync = async (fastify) => {
 
       const expiresAt = new Date(Date.now() + parsed.data.expiresInMinutes * 60 * 1000);
 
+      let snapshot: {
+        distanceKm?: number;
+        routeProvider?: string;
+        pricingMode: string;
+        pricePerKmCents: number;
+        minimumFeeCents: number;
+        estimatedPriceCents: number | null;
+      } = {
+        pricingMode: driverProfile.pricingMode ?? "PER_KM",
+        pricePerKmCents: driverProfile.pricePerKmCents ?? 250,
+        minimumFeeCents: driverProfile.minimumFeeCents ?? 0,
+        estimatedPriceCents: null,
+      };
+      try {
+        const q = await quoteRouteAndPrice({
+          pickupAddress: parsed.data.pickupAddress,
+          dropoffAddress: parsed.data.dropoffAddress,
+          pickupCoords: { lat: parsed.data.pickupLatitude, lng: parsed.data.pickupLongitude },
+          dropoffCoords: { lat: parsed.data.dropoffLatitude, lng: parsed.data.dropoffLongitude },
+          pricingMode: snapshot.pricingMode,
+          pricePerKmCents: snapshot.pricePerKmCents,
+          minimumFeeCents: snapshot.minimumFeeCents,
+        });
+        snapshot = {
+          distanceKm: q.distanceKm,
+          routeProvider: q.provider,
+          pricingMode: q.pricingMode,
+          pricePerKmCents: q.pricePerKmCents,
+          minimumFeeCents: q.minimumFeeCents,
+          estimatedPriceCents: q.estimatedPriceCents,
+        };
+      } catch {
+        // Keep driver's pricing snapshot even if external routing provider is temporarily unavailable
+      }
+
       const created = await fastify.prisma.$transaction(async (tx) => {
         const sr = await tx.serviceRequest.create({
           data: {
@@ -157,6 +192,12 @@ export const serviceRequestsRoutes: FastifyPluginAsync = async (fastify) => {
             dropoffLongitude: parsed.data.dropoffLongitude,
             notes: parsed.data.notes ?? null,
             vehicleType: parsed.data.vehicleType,
+            distanceKm: snapshot.distanceKm ?? null,
+            routeProvider: snapshot.routeProvider ?? null,
+            pricingMode: snapshot.pricingMode,
+            pricePerKmCents: snapshot.pricePerKmCents,
+            minimumFeeCents: snapshot.minimumFeeCents,
+            estimatedPriceCents: snapshot.estimatedPriceCents,
             expiresAt,
           },
         });

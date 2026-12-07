@@ -341,6 +341,12 @@ model ServiceRequest {
   dropoffLongitude Decimal              @db.Decimal(9, 6)
   notes            String?
   vehicleType      VehicleType          @default(MOTORCYCLE)
+  distanceKm       Float?
+  routeProvider    String?              @db.VarChar(40)
+  pricingMode      String?              @db.VarChar(20)
+  pricePerKmCents  Int?
+  minimumFeeCents  Int?
+  estimatedPriceCents Int?
   deliveryId       String?              @unique @db.Uuid
   expiresAt        DateTime
   respondedAt      DateTime?
