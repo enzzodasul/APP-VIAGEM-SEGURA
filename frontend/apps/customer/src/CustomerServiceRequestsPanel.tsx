@@ -17,6 +17,15 @@ export function CustomerServiceRequestsPanel({ getToken }: { getToken: () => str
   const [dropoffAddress, setDropoffAddress] = useState("");
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [quote, setQuote] = useState<{
+    distanceKm: number;
+    routesCount: number;
+    pricingMode: string;
+    pricePerKmCents: number;
+    estimatedPriceCents: number | null;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -46,6 +55,43 @@ export function CustomerServiceRequestsPanel({ getToken }: { getToken: () => str
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const drvId = driverProfileId.trim();
+    const orig = pickupAddress.trim();
+    const dest = dropoffAddress.trim();
+    if (!drvId || orig.length < 3 || dest.length < 3) {
+      setQuote(null);
+      setQuoteError(null);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setQuoteLoading(true);
+      setQuoteError(null);
+      try {
+        const res = await fetch("/service-requests/quote", {
+          method: "POST",
+          headers: authHeaders(),
+          signal: controller.signal,
+          body: JSON.stringify({ driverProfileId: drvId, pickupAddress: orig, dropoffAddress: dest }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message ?? "Não foi possível calcular a rota.");
+        setQuote(data.quote ?? null);
+      } catch (err) {
+        if ((err as Error).name === "AbortError") return;
+        setQuote(null);
+        setQuoteError(err instanceof Error ? err.message : "Erro ao calcular rota.");
+      } finally {
+        setQuoteLoading(false);
+      }
+    }, 600);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [authHeaders, driverProfileId, pickupAddress, dropoffAddress]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -139,7 +185,20 @@ export function CustomerServiceRequestsPanel({ getToken }: { getToken: () => str
           placeholder="Observações (opcional)"
           style={{ padding: 8, borderRadius: 6, border: "1px solid #cbd5e1" }}
         />
-        <button type="submit" disabled={loading} style={{ padding: 10, borderRadius: 6, background: "#0284c7", color: "#fff", border: "none", fontWeight: 600 }}>
+        {quoteLoading && <div style={{ fontSize: 12, color: "#64748b" }}>Calculando rota e estimativa...</div>}
+        {quoteError && <div style={{ fontSize: 12, color: "#b45309" }}>{quoteError}</div>}
+        {quote && (
+          <div style={{ padding: 10, borderRadius: 8, background: "#f0fdf4", border: "1px solid #bbf7d0", fontSize: 13, color: "#0f172a", display: "grid", gap: 4 }}>
+            <div><strong>Distância de referência:</strong> {quote.distanceKm.toFixed(2)} km ({quote.routesCount} rota{quote.routesCount > 1 ? "s" : ""})</div>
+            <div>
+              <strong>Estimativa:</strong>{" "}
+              {quote.estimatedPriceCents !== null
+                ? `R$ ${(quote.estimatedPriceCents / 100).toFixed(2).replace(".", ",")} (R$ ${(quote.pricePerKmCents / 100).toFixed(2).replace(".", ",")}/km)`
+                : "A combinar com o motorista"}
+            </div>
+          </div>
+        )}
+        <button type="submit" disabled={loading} style={{ padding: 10, borderRadius: 6, background: "#059669", color: "#fff", border: "none", fontWeight: 600 }}>
           {loading ? "Enviando..." : "Enviar Solicitação"}
         </button>
       </form>
