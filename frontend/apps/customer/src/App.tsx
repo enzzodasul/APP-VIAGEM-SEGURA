@@ -85,7 +85,8 @@ export function CustomerApp() {
     )?.id;
     if (!authenticated || !primaryDeliveryId || !customerToken) return;
 
-    const socket: Socket = io("/", {
+    const socketUrl = import.meta.env.VITE_API_URL || "http://localhost:4000";
+    const socket: Socket = io(socketUrl, {
       auth: { token: customerToken },
       transports: ["websocket", "polling"],
     });
