@@ -78,7 +78,11 @@ export function CustomerApp() {
   useEffect(() => () => clearRefreshTimer(), []);
 
   useEffect(() => {
-    const primaryDeliveryId = deliveries[0]?.id;
+    const primaryDeliveryId = (
+      deliveries.find((d) => d.status === "IN_TRANSIT") ??
+      deliveries.find((d) => d.status === "DISPATCHED") ??
+      deliveries[0]
+    )?.id;
     if (!authenticated || !primaryDeliveryId || !customerToken) return;
 
     const socket: Socket = io("/", {
@@ -128,8 +132,12 @@ export function CustomerApp() {
     await api.getMe();
     const res = await api.listDeliveries({ limit: 20 });
     setDeliveries(res.deliveries);
-    if (res.deliveries[0]) {
-      const trk = await api.getDeliveryTracking(res.deliveries[0].id);
+    const targetDelivery =
+      res.deliveries.find((d) => d.status === "IN_TRANSIT") ??
+      res.deliveries.find((d) => d.status === "DISPATCHED") ??
+      res.deliveries[0];
+    if (targetDelivery) {
+      const trk = await api.getDeliveryTracking(targetDelivery.id);
       setTracking(trk);
     }
     if (refreshToken) {
