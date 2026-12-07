@@ -173,6 +173,24 @@ export async function transitionDeliveryStatus(
     }
 
     const currentStatus = delivery.status as DeliveryStatus;
+    if (currentStatus === targetStatus) {
+      if (actorRole === MembershipRole.DRIVER) {
+        const driverProfile = await tx.driverProfile.findUnique({
+          where: { userId_organizationId: { userId: actorUserId, organizationId } },
+        });
+        if (!driverProfile) {
+          throw new DeliveryDomainError(403, "FORBIDDEN", "Driver profile not found");
+        }
+        const assignment = await tx.deliveryAssignment.findFirst({
+          where: { deliveryId: delivery.id, driverId: driverProfile.id, status: AssignmentStatus.ACCEPTED },
+        });
+        if (!assignment) {
+          throw new DeliveryDomainError(403, "FORBIDDEN", "You are not assigned to this delivery");
+        }
+      }
+      return { delivery, event: null, idempotent: true };
+    }
+
     const rule = TRANSITION_MATRIX[currentStatus];
     const allowedRoles = rule?.allowedTo[targetStatus];
 

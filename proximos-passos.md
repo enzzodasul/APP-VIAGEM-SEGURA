@@ -61,3 +61,40 @@ npm run build --workspaces --if-present
 
 ## 13. Próximo Commit Planejado
 - `docs: adiciona CREDENCIAIS-DE-TESTE.md e atualiza documentacao ate Fase 6.0.1`
+
+
+---
+
+## Viagem Rastreada 1.6.0.1 — Integração dos Mapas Ativos (07/12/2026)
+
+### O que foi implementado e validado
+- **Driver (`http://localhost:5177`):** `LiveDeliveryMap.tsx` integrado na aba `MAPA` (`App.tsx`), exibindo posição GPS real via `navigator.geolocation.watchPosition`, destino, status do GPS, status da conexão e botão "Centralizar em mim".
+- **Customer (`http://localhost:5174`):** `CustomerLiveMap` (`LiveDeliveryMap.tsx`) integrado na aba `track` para a entrega ativa, recebendo atualizações via Socket.IO (`tracking:update`) e `GET /tracking/deliveries/:deliveryId`, com indicador de posição desatualizada (`> 30s`).
+- **Central Web (`http://localhost:5173`):** `TrackingPage.tsx` utiliza `tracking:subscribe` e `tracking:update` na mesma room autorizada `org:${organizationId}:delivery:${deliveryId}`.
+- **Validações automatizadas:** `npm run typecheck` (7 workspaces, exit 0), `npm run build` (`driver` e `customer`, exit 0), `npm run test --workspace=backend` (70/70 aprovados).
+- **Pendência de homologação:** E2E simultâneo nos 3 navegadores e teste em dispositivo físico com GPS real ainda não executados nesta rodada (subagente `browser` indisponível por `RESOURCE_EXHAUSTED 429`).
+
+### Roteiro Manual E2E (3 Ambientes)
+1. Subir Docker (`postgres`, `redis`, `keycloak`), Backend (`:4000`), Web (`:5173`), Customer (`:5174`) e Driver (`:5177`).
+2. No **Driver** (`:5177`), aceitar/iniciar uma entrega (`IN_TRANSIT`), abrir a aba `MAPA` e clicar em **"Capturar Posição GPS Real"** (conceder permissão de localização).
+3. No **Customer** (`:5174`), abrir a aba de acompanhamento e confirmar o marcador do motorista se movendo no `CustomerLiveMap`.
+4. Na **Central Web** (`:5173`), abrir `TrackingPage` e confirmar a mesma posição sincronizada.
+5. Testar perda/retorno de rede e conclusão da entrega (`DELIVERED`), confirmando o encerramento do rastreamento.
+
+
+---
+
+## Viagem Rastreada 1.6.0.3 — Idempotência de Transições e Correção de Headers HTTP (07/12/2026)
+
+### Causa raiz dos erros corrigidos
+1. **`Transition from IN_TRANSIT to IN_TRANSIT is not allowed`:** `transitionDeliveryStatus` em `backend/src/modules/delivery/delivery.lifecycle.ts` tratava `currentStatus === targetStatus` como transição inválida (`400 INVALID_TRANSITION`) em casos de duplo clique ou retry.
+2. **`Body cannot be empty when content-type is set to 'application/json'`:** `authHeaders()` em `frontend/apps/driver/src/DriverServiceRequestsPanel.tsx` enviava `Content-Type: application/json` incondicionalmente, inclusive em requisições `GET` e `POST` sem `body`.
+
+### Correções aplicadas
+- **`backend/src/modules/delivery/delivery.lifecycle.ts`:** adicionada idempotência segura quando `currentStatus === targetStatus`, validando `organizationId`, perfil do `DRIVER` e `DeliveryAssignment` `ACCEPTED`, retornando `{ delivery, event: null, idempotent: true }` sem gerar eventos duplicados.
+- **`frontend/apps/driver/src/DriverServiceRequestsPanel.tsx`:** `authHeaders(hasBody = false)` só inclui `Content-Type: application/json` quando `hasBody` é `true`.
+
+### Testes e Pendências
+- `npm run test --workspace=backend`: **70 testes aprovados, 0 falhas**.
+- `npm run typecheck`: **7 workspaces aprovados**.
+- **Pendência:** Homologação manual no navegador (Motorista, Central e Cliente) para confirmar em UI a ausência dos erros em duplo clique e aceite/recusa de solicitações.
