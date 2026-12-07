@@ -13,9 +13,15 @@ interface ServiceRequestItem {
 interface ConnectedDriverOption {
   id: string;
   status: string;
-  driverProfileId: string;
+  driverProfileId?: string;
+  driver?: {
+    id?: string;
+    displayName: string | null;
+    username: string | null;
+    isOnline?: boolean;
+  } | null;
   driverProfile?: {
-    id: string;
+    id?: string;
     displayName: string | null;
     username: string | null;
     isOnline?: boolean;
@@ -68,8 +74,9 @@ export function CustomerServiceRequestsPanel({ getToken }: { getToken: () => str
           (c: ConnectedDriverOption) => c.status === "ACCEPTED",
         );
         setConnectedDrivers(accepted);
-        if (accepted[0] && !driverProfileId) {
-          setDriverProfileId(accepted[0].driverProfile?.id ?? accepted[0].driverProfileId);
+        const firstId = accepted[0]?.driver?.id ?? accepted[0]?.driverProfile?.id ?? accepted[0]?.driverProfileId ?? "";
+        if (firstId && !driverProfileId) {
+          setDriverProfileId(firstId);
         }
       }
     } catch (err) {
@@ -84,7 +91,7 @@ export function CustomerServiceRequestsPanel({ getToken }: { getToken: () => str
   }, [load]);
 
   useEffect(() => {
-    const drvId = driverProfileId.trim();
+    const drvId = (driverProfileId ?? "").trim();
     const orig = pickupAddress.trim();
     const dest = dropoffAddress.trim();
     if (!drvId || orig.length < 3 || dest.length < 3) {
@@ -193,9 +200,10 @@ export function CustomerServiceRequestsPanel({ getToken }: { getToken: () => str
             style={{ padding: 10, borderRadius: 6, border: "1px solid #cbd5e1", background: "#fff" }}
           >
             {connectedDrivers.map((c) => {
-              const id = c.driverProfile?.id ?? c.driverProfileId;
-              const label = c.driverProfile?.displayName ?? c.driverProfile?.username ?? "Motorista conectado";
-              const onlineTag = c.driverProfile?.isOnline ? " · Online" : "";
+              const drv = c.driver ?? c.driverProfile;
+              const id = drv?.id ?? c.driverProfileId ?? "";
+              const label = drv?.displayName ?? drv?.username ?? "Motorista conectado";
+              const onlineTag = drv?.isOnline ? " · Online" : "";
               return (
                 <option key={c.id} value={id}>
                   {label}{onlineTag}
