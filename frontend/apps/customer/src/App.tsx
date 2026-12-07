@@ -4,6 +4,7 @@ import { createApiClient, type DeliveryRecord, type DeliveryTrackingResponse } f
 import { formatDeliveryStatusLabel } from "./CustomerDelivery";
 import { CustomerInvitePanel } from "./CustomerInvitePanel";
 import { CustomerServiceRequestsPanel } from "./CustomerServiceRequestsPanel";
+import { DeliveryChatPanel } from "./DeliveryChatPanel";
 
 let customerToken: string | null = null;
 const api = createApiClient({
@@ -292,6 +293,12 @@ export function CustomerApp() {
               <p style={{ margin: "4px 0 0", fontSize: 11, color: "#64748b" }}>
                 Tempo real: {socketStatus}
               </p>
+              {d.id === (deliveries.find((x) => x.status === "IN_TRANSIT") ?? deliveries.find((x) => x.status === "DISPATCHED") ?? deliveries[0])?.id && (
+                <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #e2e8f0" }}>
+                  <strong style={{ display: "block", marginBottom: 8, fontSize: 13 }}>Chat da Entrega</strong>
+                  <DeliveryChatPanel deliveryId={d.id} getToken={() => customerToken} selfRole="CUSTOMER" />
+                </div>
+              )}
             </div>
           ))
         )}

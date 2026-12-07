@@ -5,6 +5,7 @@ import { DRIVER_PANEL_TABS, nextDriverPanel, prevDriverPanel, type DriverPanelTa
 import { DriverInvitesPanel } from "./DriverInvitesPanel";
 import { DriverCommercialNetworksPanel } from "./DriverCommercialNetworksPanel";
 import { DriverServiceRequestsPanel } from "./DriverServiceRequestsPanel";
+import { DeliveryChatPanel } from "./DeliveryChatPanel";
 
 let driverToken: string | null = null;
 const api = createApiClient({
@@ -429,9 +430,7 @@ export function DriverApp() {
         {activeTab === "CHAT" && (
           <div style={{ background: "#fff", padding: 16, borderRadius: 10, border: "1px solid #e2e8f0" }}>
             <h2 style={{ margin: "0 0 8px", fontSize: 17 }}>Chat Operacional</h2>
-            <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>
-              Estrutura preparada. O envio e persistência de mensagens dependem da implementação de endpoint de chat no backend.
-            </p>
+            <DeliveryChatPanel deliveryId={selected?.id} getToken={() => driverToken} selfRole="DRIVER" />
           </div>
         )}
           </>

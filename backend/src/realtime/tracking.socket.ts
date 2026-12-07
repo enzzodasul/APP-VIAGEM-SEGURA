@@ -4,6 +4,7 @@ import { AssignmentStatus, DeliveryStatus, MembershipRole, MembershipStatus, Pri
 import type { JWTPayload } from "jose";
 import { extractUserClaims } from "../plugins/oidc.js";
 import { recordLocationSample, TrackingDomainError } from "../modules/tracking/tracking.service.js";
+import { assertChatParticipant, ChatDomainError } from "../modules/chat/chat.service.js";
 
 export interface TrackingSocketOptions {
   prisma: PrismaClient;
@@ -70,6 +71,26 @@ async function authorizeDeliveryRoomAccess(
 }
 
 let activeIo: SocketIOServer | null = null;
+
+export function buildChatRoomName(organizationId: string, deliveryId: string) {
+  return `org:${organizationId}:delivery:${deliveryId}:chat`;
+}
+
+export function emitChatMessage(
+  organizationId: string,
+  deliveryId: string,
+  message: {
+    id: string;
+    deliveryId: string;
+    senderUserId: string;
+    senderRole: MembershipRole;
+    content: string;
+    createdAt: Date;
+  },
+) {
+  if (!activeIo) return;
+  activeIo.to(buildChatRoomName(organizationId, deliveryId)).emit("chat:message", message);
+}
 
 export function emitTrackingLocationUpdate(
   organizationId: string,
@@ -196,6 +217,45 @@ export function attachTrackingSocket(
         ack?.({ ok: true, room });
       },
     );
+
+    socket.on(
+      "chat:subscribe",
+      async (
+        payload: { deliveryId?: string },
+        ack?: (res: { ok: boolean; room?: string; error?: string }) => void,
+      ) => {
+        const deliveryId = payload?.deliveryId;
+        const org = socket.data.org as { id: string; role: MembershipRole } | undefined;
+        const user = socket.data.user as { sub: string } | undefined;
+
+        if (!deliveryId || !org || !user) {
+          ack?.({ ok: false, error: "INVALID_REQUEST" });
+          return;
+        }
+
+        try {
+          await assertChatParticipant(prisma, {
+            deliveryId,
+            organizationId: org.id,
+            userId: user.sub,
+            role: org.role,
+          });
+          const room = buildChatRoomName(org.id, deliveryId);
+          await socket.join(room);
+          ack?.({ ok: true, room });
+        } catch (err) {
+          const msg = err instanceof ChatDomainError ? err.code : "FORBIDDEN";
+          ack?.({ ok: false, error: msg });
+        }
+      },
+    );
+
+    socket.on("chat:unsubscribe", async (payload: { deliveryId?: string }) => {
+      const deliveryId = payload?.deliveryId;
+      const org = socket.data.org as { id: string; role: MembershipRole } | undefined;
+      if (!deliveryId || !org) return;
+      await socket.leave(buildChatRoomName(org.id, deliveryId));
+    });
 
     // Driver publishes location over socket; validated identically to HTTP endpoint
     socket.on(

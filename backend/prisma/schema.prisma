@@ -75,6 +75,7 @@ model User {
   devices         Device[]
   notifications   Notification[]
   auditLogs       AuditLog[]
+  sentMessages    DeliveryMessage[]
 
   @@index([email])
   @@index([oidcSubject])
@@ -401,9 +402,28 @@ model Delivery {
   trackingSessions TrackingSession[]
   locations       LocationSample[]
   serviceRequest  ServiceRequest?
+  messages        DeliveryMessage[]
 
   @@index([organizationId, status, createdAt])
   @@index([trackingCode])
+}
+
+model DeliveryMessage {
+  id              String         @id @default(uuid()) @db.Uuid
+  deliveryId      String         @db.Uuid
+  organizationId  String         @db.Uuid
+  senderUserId    String         @db.Uuid
+  senderRole      MembershipRole
+  content         String         @db.VarChar(1000)
+  idempotencyKey  String?        @db.VarChar(128)
+  createdAt       DateTime       @default(now())
+
+  delivery        Delivery       @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  sender          User           @relation(fields: [senderUserId], references: [id], onDelete: Restrict)
+
+  @@index([deliveryId, createdAt])
+  @@index([senderUserId])
+  @@unique([deliveryId, senderUserId, idempotencyKey])
 }
 
 model DeliveryAssignment {
