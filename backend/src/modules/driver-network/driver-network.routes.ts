@@ -128,6 +128,7 @@ export const driverNetworkRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.code(200).send({
         connections: connections.map((c) => ({
           id: c.id,
+          driverProfileId: c.driverProfileId,
           status: c.status,
           driver: buildPublicDriverProfile(c.driverProfile),
           createdAt: c.createdAt,
