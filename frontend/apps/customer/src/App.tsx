@@ -24,6 +24,7 @@ export function CustomerApp() {
   const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([]);
   const [tracking, setTracking] = useState<DeliveryTrackingResponse | null>(null);
   const [socketStatus, setSocketStatus] = useState<string>("Desconectado");
+  const [customerTab, setCustomerTab] = useState<"track" | "request" | "connect">("track");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const refreshTokenRef = useRef<string | null>(null);
@@ -256,23 +257,53 @@ export function CustomerApp() {
   return (
     <div style={{ maxWidth: 480, margin: "0 auto", minHeight: "100vh", background: "#f8fafc" }}>
       <header style={{ padding: "14px 16px", background: "#0f172a", color: "#fff", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <strong style={{ fontSize: 15 }}>Viagem Rastreada — Cliente</strong>
+        <div>
+          <strong style={{ fontSize: 15, display: "block" }}>Viagem Rastreada</strong>
+          <span style={{ fontSize: 11, color: "#94a3b8" }}>Área do Cliente</span>
+        </div>
         <button
           type="button"
           onClick={() => {
             customerToken = null;
             setAuthenticated(false);
           }}
-          style={{ background: "transparent", color: "#94a3b8", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
+          style={{ background: "transparent", color: "#cbd5e1", border: "1px solid #334155", borderRadius: 6, padding: "6px 12px", cursor: "pointer", fontSize: 12 }}
         >
           Sair
         </button>
       </header>
 
+      <nav style={{ display: "flex", gap: 6, padding: "10px 16px", background: "#fff", borderBottom: "1px solid #e2e8f0" }}>
+        {[
+          { id: "track", label: "Acompanhar" },
+          { id: "request", label: "Solicitar" },
+          { id: "connect", label: "Conectar" },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setCustomerTab(tab.id as "track" | "request" | "connect")}
+            style={{
+              flex: 1,
+              minHeight: 40,
+              borderRadius: 8,
+              border: "none",
+              background: customerTab === tab.id ? "#059669" : "#f1f5f9",
+              color: customerTab === tab.id ? "#fff" : "#334155",
+              fontWeight: 600,
+              fontSize: 13,
+              cursor: "pointer",
+            }}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </nav>
+
       <main style={{ padding: 16, display: "grid", gap: 12 }}>
-        <CustomerInvitePanel getToken={() => customerToken} />
-        <CustomerServiceRequestsPanel getToken={() => customerToken} />
-        {deliveries.length === 0 ? (
+        {customerTab === "connect" && <CustomerInvitePanel getToken={() => customerToken} />}
+        {customerTab === "request" && <CustomerServiceRequestsPanel getToken={() => customerToken} />}
+        {customerTab === "track" && (deliveries.length === 0 ? (
           <div style={{ background: "#fff", padding: 16, borderRadius: 10, border: "1px solid #e2e8f0", color: "#64748b" }}>
             Nenhuma entrega encontrada para sua conta.
           </div>
@@ -301,7 +332,7 @@ export function CustomerApp() {
               )}
             </div>
           ))
-        )}
+        ))}
       </main>
     </div>
   );
