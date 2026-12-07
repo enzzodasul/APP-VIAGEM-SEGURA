@@ -1,7 +1,7 @@
 # Próximos Passos Operacionais — Viagem Rastreada
 
 ## 1. Versão Atual
-`1.5.0` (Fase 0 — Preparação e Documentação concluída)
+`1.5.0` (Fases 5.0–6.0.1 concluídas: ServiceRequest, Rede Comercial, Rastreamento GPS/Socket.IO e Chat Persistido)
 
 ## 2. Estado Real do Projeto
 - **Backend (`backend/`)**: Funcional com Fastify, Prisma, PostgreSQL, Socket.IO e Redis opcional (`REDIS_ENABLED`). 43 testes automatizados aprovados.
@@ -60,4 +60,4 @@ npm run build --workspaces --if-present
 - `2376ba2` (`feat(mobile): implementa apps executaveis do entregador e cliente`) — anterior ao commit inicial da 1.5.0.
 
 ## 13. Próximo Commit Planejado
-- `feat: inicia evolucao do Viagem Rastreada 1.5.0`
+- `docs: adiciona CREDENCIAIS-DE-TESTE.md e atualiza documentacao ate Fase 6.0.1`
