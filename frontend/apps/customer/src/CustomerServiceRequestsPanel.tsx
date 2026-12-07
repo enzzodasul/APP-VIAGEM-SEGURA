@@ -10,8 +10,21 @@ interface ServiceRequestItem {
   createdAt: string;
 }
 
+interface ConnectedDriverOption {
+  id: string;
+  status: string;
+  driverProfileId: string;
+  driverProfile?: {
+    id: string;
+    displayName: string | null;
+    username: string | null;
+    isOnline?: boolean;
+  } | null;
+}
+
 export function CustomerServiceRequestsPanel({ getToken }: { getToken: () => string | null }) {
   const [requests, setRequests] = useState<ServiceRequestItem[]>([]);
+  const [connectedDrivers, setConnectedDrivers] = useState<ConnectedDriverOption[]>([]);
   const [driverProfileId, setDriverProfileId] = useState("");
   const [pickupAddress, setPickupAddress] = useState("");
   const [dropoffAddress, setDropoffAddress] = useState("");
@@ -41,10 +54,24 @@ export function CustomerServiceRequestsPanel({ getToken }: { getToken: () => str
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/service-requests/sent", { headers: authHeaders() });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message ?? "Erro ao carregar solicitações.");
+      const [reqRes, connRes] = await Promise.all([
+        fetch("/service-requests/sent", { headers: authHeaders() }),
+        fetch("/driver-network/connections", { headers: authHeaders() }),
+      ]);
+      const data = await reqRes.json();
+      if (!reqRes.ok) throw new Error(data.message ?? "Erro ao carregar solicitações.");
       setRequests(data.serviceRequests ?? []);
+
+      if (connRes.ok) {
+        const connData = await connRes.json();
+        const accepted = (Array.isArray(connData.connections) ? connData.connections : []).filter(
+          (c: ConnectedDriverOption) => c.status === "ACCEPTED",
+        );
+        setConnectedDrivers(accepted);
+        if (accepted[0] && !driverProfileId) {
+          setDriverProfileId(accepted[0].driverProfile?.id ?? accepted[0].driverProfileId);
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao carregar solicitações.");
     } finally {
@@ -154,14 +181,29 @@ export function CustomerServiceRequestsPanel({ getToken }: { getToken: () => str
       <h2 style={{ margin: 0, fontSize: 16 }}>Solicitar Serviço</h2>
 
       <form onSubmit={handleSubmit} style={{ display: "grid", gap: 8 }}>
-        <input
-          type="text"
-          value={driverProfileId}
-          onChange={(e) => setDriverProfileId(e.target.value)}
-          placeholder="ID do Perfil do Motorista conectado (UUID)"
-          required
-          style={{ padding: 8, borderRadius: 6, border: "1px solid #cbd5e1" }}
-        />
+        {connectedDrivers.length === 0 ? (
+          <div style={{ padding: 10, borderRadius: 6, background: "#f8fafc", border: "1px solid #e2e8f0", fontSize: 13, color: "#64748b" }}>
+            Nenhum motorista conectado. Acesse a aba <strong>Conectar</strong> para adicionar um motorista.
+          </div>
+        ) : (
+          <select
+            value={driverProfileId}
+            onChange={(e) => setDriverProfileId(e.target.value)}
+            required
+            style={{ padding: 10, borderRadius: 6, border: "1px solid #cbd5e1", background: "#fff" }}
+          >
+            {connectedDrivers.map((c) => {
+              const id = c.driverProfile?.id ?? c.driverProfileId;
+              const label = c.driverProfile?.displayName ?? c.driverProfile?.username ?? "Motorista conectado";
+              const onlineTag = c.driverProfile?.isOnline ? " · Online" : "";
+              return (
+                <option key={c.id} value={id}>
+                  {label}{onlineTag}
+                </option>
+              );
+            })}
+          </select>
+        )}
         <input
           type="text"
           value={pickupAddress}
