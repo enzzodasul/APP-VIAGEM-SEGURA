@@ -69,6 +69,35 @@ async function authorizeDeliveryRoomAccess(
   return { allowed: true };
 }
 
+let activeIo: SocketIOServer | null = null;
+
+export function emitTrackingLocationUpdate(
+  organizationId: string,
+  deliveryId: string,
+  sample: {
+    latitude: unknown;
+    longitude: unknown;
+    accuracyM: number | null;
+    heading: number | null;
+    speedMps: number | null;
+    capturedAt: Date;
+    receivedAt: Date;
+  },
+) {
+  if (!activeIo) return;
+  const room = buildTrackingRoomName(organizationId, deliveryId);
+  activeIo.to(room).emit("tracking:update", {
+    deliveryId,
+    latitude: Number(sample.latitude),
+    longitude: Number(sample.longitude),
+    accuracyM: sample.accuracyM,
+    heading: sample.heading,
+    speedMps: sample.speedMps,
+    capturedAt: sample.capturedAt,
+    receivedAt: sample.receivedAt,
+  });
+}
+
 export function attachTrackingSocket(
   httpServer: HttpServer,
   options: TrackingSocketOptions,
@@ -81,6 +110,7 @@ export function attachTrackingSocket(
       credentials: true,
     },
   });
+  activeIo = io;
 
   // Authentication & active membership middleware
   io.use(async (socket: Socket, next) => {

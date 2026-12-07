@@ -7,6 +7,7 @@ import {
   startTrackingSession,
   TrackingDomainError,
 } from "./tracking.service.js";
+import { emitTrackingLocationUpdate } from "../../realtime/tracking.socket.js";
 
 const locationBodySchema = z.object({
   latitude: z.number().min(-90).max(90),
@@ -88,6 +89,7 @@ export const trackingRoutes: FastifyPluginAsync = async (fastify) => {
           speedMps: parsed.data.speedMps ?? null,
           capturedAt: new Date(parsed.data.capturedAt),
         });
+        emitTrackingLocationUpdate(org.id, result.session.deliveryId, result.sample);
         // Avoid logging raw coordinates; return minimal confirmation
         return reply.code(201).send({
           sampleId: result.sample.id,
