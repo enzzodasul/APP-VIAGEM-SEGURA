@@ -17,6 +17,7 @@ import {
   generateServiceTrackingCode,
   ServiceRequestDomainError,
 } from "./service-requests.service.js";
+import { quoteRouteAndPrice } from "../routes/routing.service.js";
 
 const createServiceRequestSchema = z.object({
   driverProfileId: z.string().uuid(),
@@ -40,6 +41,45 @@ function handleError(err: unknown, reply: FastifyReply) {
 }
 
 export const serviceRequestsRoutes: FastifyPluginAsync = async (fastify) => {
+  // POST /service-requests/quote
+  fastify.post("/quote", async (request, reply) => {
+    const user = request.user;
+    const org = request.org;
+    if (!user || !org) {
+      return reply.code(401).send({ error: "UNAUTHORIZED", message: "Autenticação necessária." });
+    }
+    const schema = z.object({
+      driverProfileId: z.string().uuid(),
+      pickupAddress: z.string().min(3).max(300),
+      dropoffAddress: z.string().min(3).max(300),
+    });
+    const parsed = schema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "BAD_REQUEST", message: "Informe origem e destino válidos para cotação." });
+    }
+    const driver = await fastify.prisma.driverProfile.findUnique({
+      where: { id: parsed.data.driverProfileId },
+      select: { pricingMode: true, pricePerKmCents: true, minimumFeeCents: true },
+    });
+    if (!driver) {
+      return reply.code(404).send({ error: "DRIVER_NOT_FOUND", message: "Motorista não encontrado." });
+    }
+    try {
+      const quote = await quoteRouteAndPrice({
+        pickupAddress: parsed.data.pickupAddress,
+        dropoffAddress: parsed.data.dropoffAddress,
+        pricingMode: driver.pricingMode,
+        pricePerKmCents: driver.pricePerKmCents,
+        minimumFeeCents: driver.minimumFeeCents,
+      });
+      return reply.code(200).send({ quote });
+    } catch (err) {
+      return reply.code(422).send({
+        error: "ROUTING_ERROR",
+        message: err instanceof Error ? err.message : "Não foi possível calcular a rota.",
+      });
+    }
+  });
   // POST /service-requests — Criar solicitação (PERSONAL_NETWORK ou COMMERCIAL_NETWORK)
   fastify.post("/", async (request, reply) => {
     const user = request.user;

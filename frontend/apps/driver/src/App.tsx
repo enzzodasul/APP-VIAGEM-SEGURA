@@ -6,6 +6,7 @@ import { DriverInvitesPanel } from "./DriverInvitesPanel";
 import { DriverCommercialNetworksPanel } from "./DriverCommercialNetworksPanel";
 import { DriverServiceRequestsPanel } from "./DriverServiceRequestsPanel";
 import { DeliveryChatPanel } from "./DeliveryChatPanel";
+import { DriverCentralPanel } from "./DriverCentralPanel";
 
 let driverToken: string | null = null;
 const api = createApiClient({
@@ -23,7 +24,7 @@ export function DriverApp() {
   const [tokenInput, setTokenInput] = useState("");
   const [authenticated, setAuthenticated] = useState(false);
   const [activeTab, setActiveTab] = useState<DriverPanelTab>("ENTREGA");
-  const [section, setSection] = useState<"panels" | "invites" | "networks" | "requests">("panels");
+  const [section, setSection] = useState<"panels" | "invites" | "networks" | "requests" | "central">("panels");
   const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([]);
   const [selected, setSelected] = useState<DeliveryRecord | null>(null);
   const [loading, setLoading] = useState(false);
@@ -345,6 +346,13 @@ export function DriverApp() {
           </button>
           <button
             type="button"
+            onClick={() => setSection((s) => (s === "central" ? "panels" : "central"))}
+            style={{ background: section === "central" ? "#059669" : "transparent", color: "#fff", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
+          >
+            Central
+          </button>
+          <button
+            type="button"
             onClick={() => {
               driverToken = null;
               setAuthenticated(false);
@@ -384,7 +392,9 @@ export function DriverApp() {
 
         {error && <div style={{ padding: 10, marginBottom: 12, borderRadius: 6, background: "#fee2e2", color: "#b91c1c", fontSize: 13 }}>{error}</div>}
 
-        {section === "invites" ? (
+        {section === "central" ? (
+          <DriverCentralPanel getToken={() => driverToken} />
+        ) : section === "invites" ? (
           <DriverInvitesPanel getToken={() => driverToken} />
         ) : section === "networks" ? (
           <DriverCommercialNetworksPanel getToken={() => driverToken} />
