@@ -102,15 +102,23 @@ export function attachTrackingSocket(
         return next(new Error("UNAUTHORIZED: Missing subject claim"));
       }
 
-      const membership = await prisma.membership.findUnique({
-        where: {
-          userId_organizationId: {
-            userId: user.sub,
-            organizationId: user.orgClaim ?? "",
-          },
-        },
-        select: { organizationId: true, role: true, status: true },
-      });
+      const membership = user.orgClaim
+        ? await prisma.membership.findUnique({
+            where: {
+              userId_organizationId: {
+                userId: user.sub,
+                organizationId: user.orgClaim,
+              },
+            },
+            select: { organizationId: true, role: true, status: true },
+          })
+        : await prisma.membership.findFirst({
+            where: {
+              userId: user.sub,
+              status: MembershipStatus.ACTIVE,
+            },
+            select: { organizationId: true, role: true, status: true },
+          });
 
       if (!membership || (membership.status && membership.status !== MembershipStatus.ACTIVE)) {
         return next(new Error("FORBIDDEN: No active organization membership"));
