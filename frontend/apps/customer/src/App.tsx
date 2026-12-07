@@ -22,6 +22,7 @@ export function CustomerApp() {
   const [authenticated, setAuthenticated] = useState(false);
   const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([]);
   const [tracking, setTracking] = useState<DeliveryTrackingResponse | null>(null);
+  const [socketStatus, setSocketStatus] = useState<string>("Desconectado");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const refreshTokenRef = useRef<string | null>(null);
@@ -92,10 +93,21 @@ export function CustomerApp() {
     });
 
     const subscribe = () => {
-      socket.emit("tracking:subscribe", { deliveryId: primaryDeliveryId });
+      setSocketStatus(`Conectado (${socket.id ?? "ok"})`);
+      socket.emit("tracking:subscribe", { deliveryId: primaryDeliveryId }, (ack?: { ok?: boolean; error?: string }) => {
+        if (ack && ack.ok === false) {
+          setSocketStatus(`Erro inscrição: ${ack.error ?? "negado"}`);
+        }
+      });
     };
 
     socket.on("connect", subscribe);
+    socket.on("connect_error", (err) => {
+      setSocketStatus(`Erro conexão: ${err.message}`);
+    });
+    socket.on("disconnect", (reason) => {
+      setSocketStatus(`Desconectado (${reason})`);
+    });
     socket.on("tracking:update", (payload: { deliveryId: string; latitude?: number; longitude?: number; lat?: number; lng?: number; capturedAt?: string; receivedAt?: string }) => {
       if (payload.deliveryId !== primaryDeliveryId) return;
       const now = new Date().toISOString();
@@ -274,9 +286,12 @@ export function CustomerApp() {
               <p style={{ margin: "0 0 8px", fontSize: 13 }}><strong>Destino:</strong> {d.dropoffAddress}</p>
               {tracking?.lastLocation && (
                 <p style={{ margin: 0, fontSize: 12, color: "#087F70" }}>
-                  Última posição GPS: {tracking.lastLocation.latitude.toFixed(5)}, {tracking.lastLocation.longitude.toFixed(5)}
+                  Última posição GPS: {tracking.lastLocation.latitude.toFixed(5)}, {tracking.lastLocation.longitude.toFixed(5)} · {new Date(tracking.lastLocation.receivedAt).toLocaleTimeString("pt-BR")}
                 </p>
               )}
+              <p style={{ margin: "4px 0 0", fontSize: 11, color: "#64748b" }}>
+                Tempo real: {socketStatus}
+              </p>
             </div>
           ))
         )}
