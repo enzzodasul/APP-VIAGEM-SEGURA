@@ -27,19 +27,64 @@ export function calculateDeliveryPriceCents(params: {
   return Math.max(rawCents, params.minimumFeeCents);
 }
 
-async function geocodeAddress(address: string): Promise<{ lat: number; lng: number } | null> {
-  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(address)}`;
+function normalizeText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+export function pickBestGeocodeCandidate(
+  query: string,
+  candidates: Array<{
+    lat?: string;
+    lon?: string;
+    display_name?: string;
+    address?: { city?: string; town?: string; municipality?: string; road?: string };
+  }>,
+): { lat: number; lng: number; displayName?: string } | null {
+  const normQuery = normalizeText(query);
+  let best: { lat: number; lng: number; displayName?: string; score: number } | null = null;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const c = candidates[i];
+    if (!c?.lat || !c?.lon) continue;
+    const lat = Number(c.lat);
+    const lng = Number(c.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+
+    let score = candidates.length - i;
+    const cityName = normalizeText(c.address?.city ?? c.address?.town ?? c.address?.municipality ?? "");
+    if (cityName && normQuery.includes(cityName)) {
+      score += 50;
+    }
+    const roadName = normalizeText(c.address?.road ?? "");
+    if (roadName && normQuery.includes(roadName)) {
+      score += 20;
+    }
+
+    if (!best || score > best.score) {
+      best = { lat, lng, displayName: c.display_name, score };
+    }
+  }
+
+  return best ? { lat: best.lat, lng: best.lng, displayName: best.displayName } : null;
+}
+
+async function geocodeAddress(address: string): Promise<{ lat: number; lng: number; displayName?: string } | null> {
+  const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=br&limit=5&q=${encodeURIComponent(address)}`;
   const res = await fetch(url, {
     headers: { "User-Agent": "ViagemRastreada/1.5.0" },
     signal: AbortSignal.timeout(6000),
   });
   if (!res.ok) return null;
-  const data = (await res.json()) as Array<{ lat?: string; lon?: string }>;
-  const first = data[0];
-  if (!first?.lat || !first?.lon) return null;
-  const lat = Number(first.lat);
-  const lng = Number(first.lon);
-  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+  const data = (await res.json()) as Array<{
+    lat?: string;
+    lon?: string;
+    display_name?: string;
+    address?: { city?: string; town?: string; municipality?: string; road?: string };
+  }>;
+  return pickBestGeocodeCandidate(address, data);
 }
 
 export async function fetchOsrmRoutes(

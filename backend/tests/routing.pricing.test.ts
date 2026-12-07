@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateDeliveryPriceCents, selectMaxRouteDistanceKm } from "../src/modules/routes/routing.service.js";
+import {
+  calculateDeliveryPriceCents,
+  pickBestGeocodeCandidate,
+  selectMaxRouteDistanceKm,
+} from "../src/modules/routes/routing.service.js";
 
 test("selectMaxRouteDistanceKm: selects max valid route distance (1, 2, 3 routes) and rejects empty/invalid", () => {
   assert.equal(selectMaxRouteDistanceKm([{ distanceMeters: 8200 }]), 8.2);
@@ -41,4 +45,24 @@ test("calculateDeliveryPriceCents: computes exact cents, enforces minimum fee, a
     }),
     null,
   );
+});
+
+test("pickBestGeocodeCandidate: prefers matching city over state-only match", () => {
+  const picked = pickBestGeocodeCandidate("Rua Augusta, 500, Sao Paulo", [
+    {
+      lat: "-22.8507",
+      lon: "-47.1877",
+      display_name: "Rua Augusta Diogo Ayala, Sumaré, São Paulo, Brasil",
+      address: { city: "Sumaré", road: "Rua Augusta Diogo Ayala" },
+    },
+    {
+      lat: "-23.5501",
+      lon: "-46.6499",
+      display_name: "500, Rua Augusta, Consolação, São Paulo, Brasil",
+      address: { city: "São Paulo", road: "Rua Augusta" },
+    },
+  ]);
+  assert.ok(picked);
+  assert.equal(picked.lat, -23.5501);
+  assert.equal(picked.lng, -46.6499);
 });
