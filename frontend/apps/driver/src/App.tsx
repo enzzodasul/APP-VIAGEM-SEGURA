@@ -203,10 +203,22 @@ export function DriverApp() {
         body: "{}",
       });
       const startData = await startRes.json();
-      if (!startRes.ok || !startData.session?.id) {
-        throw new Error(startData.message ?? "Não foi possível iniciar a sessão de rastreamento.");
+      let sessionId: string | undefined;
+      if (startRes.status === 409) {
+        const existingRes = await fetch(`/tracking/deliveries/${encodeURIComponent(selected.id)}`, {
+          headers: driverToken ? { Authorization: `Bearer ${driverToken}` } : {},
+        });
+        const existingData = await existingRes.json();
+        if (!existingRes.ok || !existingData.sessionId) {
+          throw new Error(startData.message ?? "Sessão de rastreamento já ativa, mas não foi possível recuperá-la.");
+        }
+        sessionId = existingData.sessionId as string;
+      } else {
+        if (!startRes.ok || !startData.session?.id) {
+          throw new Error(startData.message ?? "Não foi possível iniciar a sessão de rastreamento.");
+        }
+        sessionId = startData.session.id as string;
       }
-      const sessionId = startData.session.id as string;
       setTrackingSessionId(sessionId);
       setGpsStatus("Rastreamento ativo — aguardando permissão/posição...");
 
@@ -223,9 +235,10 @@ export function DriverApp() {
                 ...(driverToken ? { Authorization: `Bearer ${driverToken}` } : {}),
               },
               body: JSON.stringify({
-                lat: pos.coords.latitude,
-                lng: pos.coords.longitude,
-                accuracy: pos.coords.accuracy,
+                latitude: pos.coords.latitude,
+                longitude: pos.coords.longitude,
+                accuracyM: pos.coords.accuracy,
+                capturedAt: new Date(pos.timestamp).toISOString(),
               }),
             });
             if (!locRes.ok) {
