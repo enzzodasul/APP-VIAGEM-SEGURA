@@ -1,0 +1,8 @@
+{
+  "installCommand": "cd ../../.. && npm ci",
+  "buildCommand": "cd ../../.. && npm run build --workspace=frontend/apps/customer",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}
