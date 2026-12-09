@@ -5,9 +5,12 @@ import "leaflet/dist/leaflet.css";
 export interface LiveDeliveryMapProps {
   driverLat?: number | null;
   driverLng?: number | null;
+  pickupLat?: number | null;
+  pickupLng?: number | null;
   destinationLat?: number | null;
   destinationLng?: number | null;
   destinationLabel?: string;
+  routePoints?: [number, number][] | null;
   gpsStatus: "idle" | "watching" | "denied" | "unavailable" | "error";
   socketConnected: boolean;
   lastUpdatedAt?: string | null;
@@ -16,9 +19,12 @@ export interface LiveDeliveryMapProps {
 export function LiveDeliveryMap({
   driverLat,
   driverLng,
+  pickupLat,
+  pickupLng,
   destinationLat,
   destinationLng,
   destinationLabel,
+  routePoints,
   gpsStatus,
   socketConnected,
   lastUpdatedAt,
@@ -26,6 +32,7 @@ export function LiveDeliveryMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const driverMarkerRef = useRef<L.CircleMarker | null>(null);
+  const pickupMarkerRef = useRef<L.CircleMarker | null>(null);
   const destMarkerRef = useRef<L.CircleMarker | null>(null);
   const routeLineRef = useRef<L.Polyline | null>(null);
   const [followDriver, setFollowDriver] = useState(true);
@@ -47,8 +54,10 @@ export function LiveDeliveryMap({
 
     map.on("dragstart", () => setFollowDriver(false));
     mapRef.current = map;
+    const timer = window.setTimeout(() => map.invalidateSize(), 150);
 
     return () => {
+      window.clearTimeout(timer);
       map.remove();
       mapRef.current = null;
     };
@@ -95,22 +104,34 @@ export function LiveDeliveryMap({
       }
     }
 
-    if (driverLat != null && driverLng != null && destinationLat != null && destinationLng != null) {
-      const pts: [number, number][] = [
-        [driverLat, driverLng],
-        [destinationLat, destinationLng],
-      ];
-      if (!routeLineRef.current) {
-        routeLineRef.current = L.polyline(pts, {
-          color: "#0284c7",
-          weight: 3,
-          dashArray: "6 6",
-        }).addTo(map);
+    if (pickupLat != null && pickupLng != null) {
+      const pPos: [number, number] = [pickupLat, pickupLng];
+      if (!pickupMarkerRef.current) {
+        pickupMarkerRef.current = L.circleMarker(pPos, {
+          radius: 8,
+          color: "#0369a1",
+          fillColor: "#0ea5e9",
+          fillOpacity: 0.9,
+          weight: 2,
+        })
+          .bindPopup("Coleta (Origem)")
+          .addTo(map);
       } else {
-        routeLineRef.current.setLatLngs(pts);
+        pickupMarkerRef.current.setLatLng(pPos);
       }
     }
-  }, [driverLat, driverLng, destinationLat, destinationLng, destinationLabel, followDriver]);
+
+    if (routePoints && routePoints.length > 1) {
+      if (!routeLineRef.current) {
+        routeLineRef.current = L.polyline(routePoints, {
+          color: "#0284c7",
+          weight: 4,
+        }).addTo(map);
+      } else {
+        routeLineRef.current.setLatLngs(routePoints);
+      }
+    }
+  }, [driverLat, driverLng, pickupLat, pickupLng, destinationLat, destinationLng, destinationLabel, routePoints, followDriver]);
 
   const handleCenterOnMe = () => {
     setFollowDriver(true);
