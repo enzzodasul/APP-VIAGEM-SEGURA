@@ -15,6 +15,10 @@ export default defineConfig({
       "/commercial-network": "http://localhost:4000",
       "/service-requests": "http://localhost:4000",
       "/driver-profile": "http://localhost:4000",
+      "/socket.io": {
+        target: "http://localhost:4000",
+        ws: true,
+      },
       "/oidc": {
         target: "http://localhost:8080/realms/viagem-rastreada-dev/protocol/openid-connect",
         changeOrigin: true,
