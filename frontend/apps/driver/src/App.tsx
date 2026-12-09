@@ -133,12 +133,43 @@ export function DriverApp() {
         []
     )
 
+    async function loadActiveDelivery() {
+        try {
+            const res = await fetch('/delivery/driver/active', {
+                headers: driverToken ? { Authorization: `Bearer ${driverToken}` } : {}
+            })
+            if (!res.ok) return null
+            const data = (await res.json()) as { delivery?: DeliveryRecord | null }
+            if (data.delivery) {
+                setSelected(data.delivery)
+                setDeliveries((prev) =>
+                    prev.some((d) => d.id === data.delivery!.id)
+                        ? prev.map((d) => (d.id === data.delivery!.id ? data.delivery! : d))
+                        : [data.delivery!, ...prev]
+                )
+                return data.delivery
+            }
+        } catch {
+            // ignore transient network errors
+        }
+        return null
+    }
+
+    useEffect(() => {
+        if (authenticated) {
+            void loadActiveDelivery()
+        }
+    }, [authenticated])
+
     async function completeLogin(accessToken: string, refreshToken?: string, expiresIn?: number) {
         setDriverToken(accessToken.trim())
         await api.getMe()
-        const res = await api.listDeliveries({ limit: 20 })
+        const [res, active] = await Promise.all([
+            api.listDeliveries({ limit: 20 }),
+            loadActiveDelivery()
+        ])
         setDeliveries(res.deliveries)
-        setSelected(res.deliveries[0] ?? null)
+        setSelected(active ?? res.deliveries[0] ?? null)
         if (refreshToken) {
             scheduleRefresh(refreshToken, expiresIn ?? 300)
         }
@@ -653,7 +684,25 @@ export function DriverApp() {
                                     </div>
                                 </button>
                             )}
-                        <DriverServiceRequestsPanel getToken={() => driverToken} />
+                        <DriverServiceRequestsPanel
+                            getToken={() => driverToken}
+                            onAccepted={() => {
+                                void api.listDeliveries({ limit: 20 }).then((res) => {
+                                    setDeliveries(res.deliveries)
+                                    const active =
+                                        res.deliveries.find(
+                                            (d) =>
+                                                d.status === DeliveryStatus.IN_TRANSIT ||
+                                                d.status === DeliveryStatus.DISPATCHED ||
+                                                d.status === DeliveryStatus.READY ||
+                                                d.status === DeliveryStatus.CREATED
+                                        ) ?? res.deliveries[0] ?? null
+                                    setSelected(active)
+                                    setSection('panels')
+                                    setActiveTab('ENTREGA')
+                                }).catch(() => undefined)
+                            }}
+                        />
                     </>
                 ) : (
                     <>

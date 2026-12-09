@@ -50,6 +50,46 @@ function handleDomainError(err: unknown, reply: FastifyReply) {
 }
 
 export const deliveryRoutes: FastifyPluginAsync = async (fastify) => {
+  // ---------- DRIVER ACTIVE DELIVERY (GET /driver/active) ----------
+  fastify.get(
+    "/driver/active",
+    { config: { access: { resource: "delivery", action: "read" } } },
+    async (request, reply) => {
+      const org = request.org;
+      const user = request.user;
+      if (!org || !user) {
+        return reply.code(401).send({ error: "UNAUTHORIZED", message: "Missing auth or org context" });
+      }
+      const driverProfile = await fastify.prisma.driverProfile.findUnique({
+        where: { userId_organizationId: { userId: user.sub, organizationId: org.id } },
+        select: { id: true },
+      });
+      if (!driverProfile) {
+        return reply.code(200).send({ delivery: null });
+      }
+      const activeAssignment = await fastify.prisma.deliveryAssignment.findFirst({
+        where: {
+          driverId: driverProfile.id,
+          status: AssignmentStatus.ACCEPTED,
+          delivery: {
+            organizationId: org.id,
+            status: {
+              in: [
+                DeliveryStatus.CREATED,
+                DeliveryStatus.READY,
+                DeliveryStatus.DISPATCHED,
+                DeliveryStatus.IN_TRANSIT,
+              ],
+            },
+          },
+        },
+        include: { delivery: true },
+        orderBy: { assignedAt: "desc" },
+      });
+      return reply.code(200).send({ delivery: activeAssignment?.delivery ?? null });
+    },
+  );
+
   // ---------- LIST (GET /) ----------
   fastify.get<{ Querystring: { status?: string; limit?: string; offset?: string } }>(
     "/",
