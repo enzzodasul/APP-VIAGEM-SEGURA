@@ -8,6 +8,7 @@
 // ---------------------------------------------------------------
 
 import type { FastifyPluginAsync, FastifyReply } from "fastify";
+import { fetchValhallaRoutes } from "../routes/routing.service.js";
 import crypto from "node:crypto";
 import { z } from "zod";
 import { AssignmentStatus, DeliveryStatus, MembershipRole } from "@prisma/client";
@@ -87,6 +88,55 @@ export const deliveryRoutes: FastifyPluginAsync = async (fastify) => {
         orderBy: { assignedAt: "desc" },
       });
       return reply.code(200).send({ delivery: activeAssignment?.delivery ?? null });
+    },
+  );
+
+  // ---------- ROUTE GEOMETRY (GET /:id/route) ----------
+  fastify.get<{ Params: { id: string } }>(
+    "/:id/route",
+    { config: { access: { resource: "delivery", action: "read" } } },
+    async (request, reply) => {
+      const org = request.org;
+      if (!org) {
+        return reply.code(401).send({ error: "UNAUTHORIZED", message: "Missing auth or org context" });
+      }
+      const delivery = await fastify.prisma.delivery.findFirst({
+        where: { id: request.params.id, organizationId: org.id },
+        select: {
+          id: true,
+          pickupLatitude: true,
+          pickupLongitude: true,
+          dropoffLatitude: true,
+          dropoffLongitude: true,
+        },
+      });
+      if (!delivery) {
+        return reply.code(404).send({ error: "NOT_FOUND", message: "Delivery not found" });
+      }
+      const pLat = Number(delivery.pickupLatitude);
+      const pLng = Number(delivery.pickupLongitude);
+      const dLat = Number(delivery.dropoffLatitude);
+      const dLng = Number(delivery.dropoffLongitude);
+      if (!Number.isFinite(pLat) || !Number.isFinite(pLng) || !Number.isFinite(dLat) || !Number.isFinite(dLng)) {
+        return reply.code(400).send({ error: "INVALID_COORDS", message: "Coordenadas da entrega inválidas." });
+      }
+      try {
+        const routes = await fetchValhallaRoutes(
+          { lat: pLat, lng: pLng },
+          { lat: dLat, lng: dLng },
+        );
+        const first = routes[0];
+        return reply.code(200).send({
+          provider: "VALHALLA",
+          distanceKm: first ? Math.round((first.distanceMeters / 1000) * 100) / 100 : null,
+          routePoints: first?.geometryPoints ?? [],
+        });
+      } catch (err) {
+        return reply.code(502).send({
+          error: "ROUTING_UNAVAILABLE",
+          message: err instanceof Error ? err.message : "Serviço Valhalla indisponível.",
+        });
+      }
     },
   );
 

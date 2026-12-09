@@ -1,6 +1,39 @@
 export interface RouteCandidate {
   distanceMeters: number;
   durationSeconds?: number;
+  geometryPoints?: [number, number][];
+}
+
+export function decodeValhallaPolyline(encoded: string, precision = 6): [number, number][] {
+  const factor = Math.pow(10, precision);
+  const points: [number, number][] = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+
+  while (index < encoded.length) {
+    let shift = 0;
+    let result = 0;
+    let byte: number;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    lat += result & 1 ? ~(result >> 1) : result >> 1;
+
+    shift = 0;
+    result = 0;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    lng += result & 1 ? ~(result >> 1) : result >> 1;
+
+    points.push([lat / factor, lng / factor]);
+  }
+  return points;
 }
 
 export type PricingMode = "PER_KM" | "NEGOTIABLE";
@@ -139,16 +172,18 @@ export async function fetchValhallaRoutes(
     throw new Error("Serviço de roteamento Valhalla indisponível.");
   }
   const data = (await res.json()) as {
-    trip?: { summary?: { length?: number; time?: number } };
+    trip?: { summary?: { length?: number; time?: number }; legs?: Array<{ shape?: string }> };
   };
   const lengthKm = data.trip?.summary?.length;
   if (typeof lengthKm !== "number" || !Number.isFinite(lengthKm) || lengthKm <= 0) {
     throw new Error("Não foi possível calcular uma rota válida no Valhalla.");
   }
+  const shape = data.trip?.legs?.[0]?.shape;
   return [
     {
       distanceMeters: Math.round(lengthKm * 1000),
       durationSeconds: data.trip?.summary?.time,
+      geometryPoints: shape ? decodeValhallaPolyline(shape, 6) : undefined,
     },
   ];
 }

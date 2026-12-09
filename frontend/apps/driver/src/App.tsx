@@ -49,6 +49,7 @@ export function DriverApp() {
     const [error, setError] = useState<string | null>(null)
     const [gpsStatus, setGpsStatus] = useState<string>('Aguardando envio manual')
     const [lastCoords, setLastCoords] = useState<{ lat: number; lng: number; at: string } | null>(null)
+    const [routePoints, setRoutePoints] = useState<[number, number][] | null>(null)
     const [trackingSessionId, setTrackingSessionId] = useState<string | null>(null)
     const watchIdRef = useRef<number | null>(null)
     const inFlightLocationRef = useRef(false)
@@ -160,6 +161,29 @@ export function DriverApp() {
             void loadActiveDelivery()
         }
     }, [authenticated])
+
+    useEffect(() => {
+        if (!authenticated || !selected?.id) {
+            setRoutePoints(null)
+            return
+        }
+        let cancelled = false
+        fetch(`/delivery/${encodeURIComponent(selected.id)}/route`, {
+            headers: driverToken ? { Authorization: `Bearer ${driverToken}` } : {}
+        })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => {
+                if (!cancelled && Array.isArray(d?.routePoints)) {
+                    setRoutePoints(d.routePoints)
+                }
+            })
+            .catch(() => {
+                if (!cancelled) setRoutePoints(null)
+            })
+        return () => {
+            cancelled = true
+        }
+    }, [authenticated, selected?.id])
 
     async function completeLogin(accessToken: string, refreshToken?: string, expiresIn?: number) {
         setDriverToken(accessToken.trim())
@@ -783,7 +807,12 @@ export function DriverApp() {
                                             <LiveDeliveryMap
                                                 driverLat={lastCoords?.lat}
                                                 driverLng={lastCoords?.lng}
+                                                pickupLat={selected.pickupLatitude ? Number(selected.pickupLatitude) : null}
+                                                pickupLng={selected.pickupLongitude ? Number(selected.pickupLongitude) : null}
+                                                destinationLat={selected.dropoffLatitude ? Number(selected.dropoffLatitude) : null}
+                                                destinationLng={selected.dropoffLongitude ? Number(selected.dropoffLongitude) : null}
                                                 destinationLabel={selected.dropoffAddress}
+                                                routePoints={routePoints}
                                                 gpsStatus={
                                                     gpsStatus.includes('negada')
                                                         ? 'denied'
