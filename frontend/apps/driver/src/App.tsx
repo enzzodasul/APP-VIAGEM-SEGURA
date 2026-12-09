@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { io, type Socket } from 'socket.io-client'
 import { createApiClient, type DeliveryRecord } from '@viagem-segura/api-client'
 import { DeliveryStatus } from '@viagem-segura/types'
 import {
@@ -50,6 +51,7 @@ export function DriverApp() {
     const [gpsStatus, setGpsStatus] = useState<string>('Aguardando envio manual')
     const [lastCoords, setLastCoords] = useState<{ lat: number; lng: number; at: string } | null>(null)
     const [routePoints, setRoutePoints] = useState<[number, number][] | null>(null)
+    const [socketConnected, setSocketConnected] = useState(false)
     const [trackingSessionId, setTrackingSessionId] = useState<string | null>(null)
     const watchIdRef = useRef<number | null>(null)
     const inFlightLocationRef = useRef(false)
@@ -161,6 +163,27 @@ export function DriverApp() {
             void loadActiveDelivery()
         }
     }, [authenticated])
+
+    useEffect(() => {
+        if (!authenticated || !selected?.id || !driverToken) {
+            setSocketConnected(false)
+            return
+        }
+        const socketUrl = import.meta.env.VITE_API_URL ?? ''
+        const socket: Socket = io(socketUrl, {
+            auth: { token: driverToken },
+            transports: ['websocket', 'polling']
+        })
+        socket.on('connect', () => {
+            setSocketConnected(true)
+            socket.emit('tracking:subscribe', { deliveryId: selected.id })
+        })
+        socket.on('disconnect', () => setSocketConnected(false))
+        socket.on('connect_error', () => setSocketConnected(false))
+        return () => {
+            socket.disconnect()
+        }
+    }, [authenticated, selected?.id])
 
     useEffect(() => {
         if (!authenticated || !selected?.id) {
@@ -294,6 +317,16 @@ export function DriverApp() {
         }
         if (!navigator.geolocation) {
             setGpsStatus('Geolocalização não suportada neste dispositivo.')
+            return
+        }
+        if (
+            typeof window !== 'undefined' &&
+            !window.isSecureContext &&
+            window.location.hostname !== 'localhost' &&
+            window.location.hostname !== '127.0.0.1'
+        ) {
+            setGpsStatus('GPS bloqueado: acesse via HTTPS no celular (contexto seguro obrigatório).')
+            setError('No iPhone/Android, o GPS exige HTTPS. Em HTTP na rede local o navegador bloqueia a localização.')
             return
         }
         setGpsStatus('Iniciando rastreamento...')
@@ -824,7 +857,7 @@ export function DriverApp() {
                                                               ? 'watching'
                                                               : 'idle'
                                                 }
-                                                socketConnected={Boolean(trackingSessionId)}
+                                                socketConnected={socketConnected}
                                                 lastUpdatedAt={lastCoords?.at}
                                             />
                                         </div>
