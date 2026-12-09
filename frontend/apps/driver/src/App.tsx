@@ -191,10 +191,29 @@ export function DriverApp() {
 
     async function handleTransition(targetStatus: DeliveryStatus) {
         if (!selected) return
+        let reason: string | undefined
+        if (targetStatus === DeliveryStatus.DELIVERY_FAILED) {
+            const input = window.prompt(
+                'Informe o motivo da falha na entrega (mínimo 3 caracteres):'
+            )
+            if (input === null) return
+            const trimmed = input.trim()
+            if (trimmed.length < 3) {
+                setError('Informe um motivo válido (mínimo 3 caracteres) para registrar a falha.')
+                return
+            }
+            if (!window.confirm(`Confirmar encerramento por falha? Motivo: "${trimmed}"`)) {
+                return
+            }
+            reason = trimmed
+        }
         setLoading(true)
         setError(null)
         try {
-            const res = await api.transitionDelivery(selected.id, { targetStatus })
+            const res = await api.transitionDelivery(selected.id, {
+                targetStatus,
+                ...(reason ? { reason } : {})
+            })
             setSelected(res.delivery)
             setDeliveries((prev) => prev.map((d) => (d.id === res.delivery.id ? res.delivery : d)))
             if (res.delivery.status !== DeliveryStatus.IN_TRANSIT && trackingSessionId) {
@@ -601,7 +620,41 @@ export function DriverApp() {
                 ) : section === 'networks' ? (
                     <DriverCommercialNetworksPanel getToken={() => driverToken} />
                 ) : section === 'requests' ? (
-                    <DriverServiceRequestsPanel getToken={() => driverToken} />
+                    <>
+                        {selected &&
+                            selected.status !== DeliveryStatus.DELIVERED &&
+                            selected.status !== DeliveryStatus.CANCELLED &&
+                            selected.status !== DeliveryStatus.DELIVERY_FAILED && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setSection('panels')
+                                        setActiveTab('ENTREGA')
+                                    }}
+                                    style={{
+                                        width: '100%',
+                                        textAlign: 'left',
+                                        marginBottom: 12,
+                                        padding: 14,
+                                        borderRadius: 10,
+                                        border: '2px solid #087F70',
+                                        background: '#ecfdf5',
+                                        cursor: 'pointer'
+                                    }}
+                                >
+                                    <div style={{ fontSize: 12, fontWeight: 700, color: '#087F70' }}>
+                                        ENTREGA ATIVA · {selected.trackingCode} ({selected.status})
+                                    </div>
+                                    <div style={{ fontSize: 13, color: '#0f172a', marginTop: 4 }}>
+                                        Coleta: {selected.pickupAddress} → Destino: {selected.dropoffAddress}
+                                    </div>
+                                    <div style={{ fontSize: 12, color: '#047857', marginTop: 4, fontWeight: 600 }}>
+                                        Toque para abrir operação e mapa GPS →
+                                    </div>
+                                </button>
+                            )}
+                        <DriverServiceRequestsPanel getToken={() => driverToken} />
+                    </>
                 ) : (
                     <>
                         {activeTab === 'MAPA' && (
@@ -677,39 +730,93 @@ export function DriverApp() {
                                         <p style={{ margin: '0 0 12px', fontSize: 14 }}>
                                             <strong>Destino:</strong> {selected.dropoffAddress}
                                         </p>
+                                        <div style={{ marginBottom: 12 }}>
+                                            <LiveDeliveryMap
+                                                driverLat={lastCoords?.lat}
+                                                driverLng={lastCoords?.lng}
+                                                destinationLabel={selected.dropoffAddress}
+                                                gpsStatus={
+                                                    gpsStatus.includes('negada')
+                                                        ? 'denied'
+                                                        : gpsStatus.includes('suportada')
+                                                          ? 'unavailable'
+                                                          : gpsStatus.includes('Erro')
+                                                            ? 'error'
+                                                            : trackingSessionId
+                                                              ? 'watching'
+                                                              : 'idle'
+                                                }
+                                                socketConnected={Boolean(trackingSessionId)}
+                                                lastUpdatedAt={lastCoords?.at}
+                                            />
+                                        </div>
                                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                                            <button
-                                                type="button"
-                                                disabled={loading}
-                                                onClick={() =>
-                                                    void handleTransition(DeliveryStatus.IN_TRANSIT)
-                                                }
-                                                style={{
-                                                    padding: '8px 12px',
-                                                    borderRadius: 6,
-                                                    background: '#0284c7',
-                                                    color: '#fff',
-                                                    border: 'none'
-                                                }}
-                                            >
-                                                Iniciar Trânsito
-                                            </button>
-                                            <button
-                                                type="button"
-                                                disabled={loading}
-                                                onClick={() =>
-                                                    void handleTransition(DeliveryStatus.DELIVERED)
-                                                }
-                                                style={{
-                                                    padding: '8px 12px',
-                                                    borderRadius: 6,
-                                                    background: '#15803d',
-                                                    color: '#fff',
-                                                    border: 'none'
-                                                }}
-                                            >
-                                                Finalizar Entrega
-                                            </button>
+                                            {selected.status !== DeliveryStatus.IN_TRANSIT &&
+                                                selected.status !== DeliveryStatus.DELIVERED &&
+                                                selected.status !== DeliveryStatus.CANCELLED &&
+                                                selected.status !== DeliveryStatus.DELIVERY_FAILED && (
+                                                    <button
+                                                        type="button"
+                                                        disabled={loading}
+                                                        onClick={() =>
+                                                            void handleTransition(
+                                                                DeliveryStatus.IN_TRANSIT
+                                                            )
+                                                        }
+                                                        style={{
+                                                            padding: '10px 14px',
+                                                            borderRadius: 6,
+                                                            background: '#0284c7',
+                                                            color: '#fff',
+                                                            border: 'none',
+                                                            fontWeight: 600
+                                                        }}
+                                                    >
+                                                        Iniciar Trânsito
+                                                    </button>
+                                                )}
+                                            {selected.status === DeliveryStatus.IN_TRANSIT && (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        disabled={loading}
+                                                        onClick={() =>
+                                                            void handleTransition(
+                                                                DeliveryStatus.DELIVERED
+                                                            )
+                                                        }
+                                                        style={{
+                                                            padding: '10px 14px',
+                                                            borderRadius: 6,
+                                                            background: '#15803d',
+                                                            color: '#fff',
+                                                            border: 'none',
+                                                            fontWeight: 600
+                                                        }}
+                                                    >
+                                                        Finalizar Entrega
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        disabled={loading}
+                                                        onClick={() =>
+                                                            void handleTransition(
+                                                                DeliveryStatus.DELIVERY_FAILED
+                                                            )
+                                                        }
+                                                        style={{
+                                                            padding: '10px 14px',
+                                                            borderRadius: 6,
+                                                            background: '#b91c1c',
+                                                            color: '#fff',
+                                                            border: 'none',
+                                                            fontWeight: 600
+                                                        }}
+                                                    >
+                                                        Registrar Falha / Encerrar
+                                                    </button>
+                                                </>
+                                            )}
                                         </div>
                                     </div>
                                 ) : (

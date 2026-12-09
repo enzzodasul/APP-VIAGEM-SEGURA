@@ -292,7 +292,12 @@ export function CustomerApp() {
           <button
             key={tab.id}
             type="button"
-            onClick={() => setCustomerTab(tab.id as "track" | "request" | "connect")}
+            onClick={() => {
+              setCustomerTab(tab.id as "track" | "request" | "connect");
+              if (tab.id === "track" && authenticated) {
+                void api.listDeliveries({ limit: 20 }).then((res) => setDeliveries(res.deliveries)).catch(() => undefined);
+              }
+            }}
             style={{
               flex: 1,
               minHeight: 40,

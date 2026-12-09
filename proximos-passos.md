@@ -98,3 +98,19 @@ npm run build --workspaces --if-present
 - `npm run test --workspace=backend`: **70 testes aprovados, 0 falhas**.
 - `npm run typecheck`: **7 workspaces aprovados**.
 - **Pendência:** Homologação manual no navegador (Motorista, Central e Cliente) para confirmar em UI a ausência dos erros em duplo clique e aceite/recusa de solicitações.
+
+
+---
+
+## Correção Pós-Aceite — Tela de Operação do Driver & Acompanhamento Customer (08/12/2026)
+
+### O que foi corrigido
+- **Driver (`frontend/apps/driver/src/App.tsx`):**
+  - Integrado `LiveDeliveryMap` diretamente na tela de operação da entrega ativa (`ENTREGA`), exibindo mapa Leaflet, destino, status GPS e botão "Centralizar em mim".
+  - Botões operacionais condicionados ao status real: `Iniciar Trânsito` oculto quando já está `IN_TRANSIT`; `Finalizar Entrega` e `Registrar Falha / Encerrar` (`DELIVERY_FAILED` com motivo obrigatório e confirmação) exibidos em `IN_TRANSIT`; nenhuma ação em estados terminais.
+  - Card clicável `ENTREGA ATIVA` acima da lista de solicitações.
+- **Driver (`frontend/apps/driver/src/DriverServiceRequestsPanel.tsx`):**
+  - Solicitações com `expiresAt <= now` exibem `"Expirada"` e não mostram mais `Aceitar` / `Recusar`.
+- **Customer (`frontend/apps/customer/src/App.tsx`):**
+  - Aba `Acompanhar` (`track`) recarrega `api.listDeliveries({ limit: 20 })` ao ser aberta, corrigindo o falso vazio `"Nenhuma entrega encontrada para sua conta"` após aceite do motorista.
+- **Validações:** `npm run typecheck` (7 workspaces, exit 0) e `npm run build --workspace=frontend/apps/driver` (exit 0).

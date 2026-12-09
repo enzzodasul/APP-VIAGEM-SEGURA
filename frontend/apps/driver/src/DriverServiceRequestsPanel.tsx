@@ -202,38 +202,46 @@ export function DriverServiceRequestsPanel({ getToken }: { getToken: () => strin
                                     </div>
                                 )}
                                 <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                                    <button
-                                        type="button"
-                                        disabled={loading}
-                                        onClick={() => void handleRespond(sr.id, 'accept')}
-                                        style={{
-                                            padding: '6px 12px',
-                                            borderRadius: 6,
-                                            background: '#15803d',
-                                            color: '#fff',
-                                            border: 'none',
-                                            fontSize: 12,
-                                            fontWeight: 600
-                                        }}
-                                    >
-                                        Aceitar
-                                    </button>
-                                    <button
-                                        type="button"
-                                        disabled={loading}
-                                        onClick={() => void handleRespond(sr.id, 'reject')}
-                                        style={{
-                                            padding: '6px 12px',
-                                            borderRadius: 6,
-                                            background: '#fee2e2',
-                                            color: '#b91c1c',
-                                            border: 'none',
-                                            fontSize: 12,
-                                            fontWeight: 600
-                                        }}
-                                    >
-                                        Recusar
-                                    </button>
+                                    {new Date(sr.expiresAt).getTime() <= Date.now() ? (
+                                        <span style={{ fontSize: 12, fontWeight: 600, color: '#94a3b8' }}>
+                                            Expirada
+                                        </span>
+                                    ) : (
+                                        <>
+                                            <button
+                                                type="button"
+                                                disabled={loading}
+                                                onClick={() => void handleRespond(sr.id, 'accept')}
+                                                style={{
+                                                    padding: '6px 12px',
+                                                    borderRadius: 6,
+                                                    background: '#15803d',
+                                                    color: '#fff',
+                                                    border: 'none',
+                                                    fontSize: 12,
+                                                    fontWeight: 600
+                                                }}
+                                            >
+                                                Aceitar
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={loading}
+                                                onClick={() => void handleRespond(sr.id, 'reject')}
+                                                style={{
+                                                    padding: '6px 12px',
+                                                    borderRadius: 6,
+                                                    background: '#fee2e2',
+                                                    color: '#b91c1c',
+                                                    border: 'none',
+                                                    fontSize: 12,
+                                                    fontWeight: 600
+                                                }}
+                                            >
+                                                Recusar
+                                            </button>
+                                        </>
+                                    )}
                                 </div>
                             </li>
                         ))}
