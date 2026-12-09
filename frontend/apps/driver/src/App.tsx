@@ -1,460 +1,791 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { createApiClient, type DeliveryRecord } from "@viagem-segura/api-client";
-import { DeliveryStatus } from "@viagem-segura/types";
-import { DRIVER_PANEL_TABS, nextDriverPanel, prevDriverPanel, type DriverPanelTab } from "./DriverPanels";
-import { DriverInvitesPanel } from "./DriverInvitesPanel";
-import { DriverCommercialNetworksPanel } from "./DriverCommercialNetworksPanel";
-import { DriverServiceRequestsPanel } from "./DriverServiceRequestsPanel";
-import { DeliveryChatPanel } from "./DeliveryChatPanel";
-import { DriverCentralPanel } from "./DriverCentralPanel";
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { createApiClient, type DeliveryRecord } from '@viagem-segura/api-client'
+import { DeliveryStatus } from '@viagem-segura/types'
+import {
+    DRIVER_PANEL_TABS,
+    nextDriverPanel,
+    prevDriverPanel,
+    type DriverPanelTab
+} from './DriverPanels'
+import { DriverInvitesPanel } from './DriverInvitesPanel'
+import { DriverCommercialNetworksPanel } from './DriverCommercialNetworksPanel'
+import { DriverServiceRequestsPanel } from './DriverServiceRequestsPanel'
+import { DeliveryChatPanel } from './DeliveryChatPanel'
+import { LiveDeliveryMap } from './LiveDeliveryMap'
+import { DriverCentralPanel } from './DriverCentralPanel'
 
-let driverToken: string | null = null;
+const DRIVER_TOKEN_KEY = 'vr_driver_token'
+let driverToken: string | null =
+    typeof window !== 'undefined' ? sessionStorage.getItem(DRIVER_TOKEN_KEY) : null
+function setDriverToken(token: string | null) {
+    driverToken = token
+    if (typeof window !== 'undefined') {
+        if (token) sessionStorage.setItem(DRIVER_TOKEN_KEY, token)
+        else sessionStorage.removeItem(DRIVER_TOKEN_KEY)
+    }
+}
 const api = createApiClient({
-  baseUrl: import.meta.env.VITE_API_URL ?? "",
-  getToken: () => driverToken,
-  onUnauthorized: () => {
-    driverToken = null;
-  },
-});
+    baseUrl: import.meta.env.VITE_API_URL ?? '',
+    getToken: () => driverToken,
+    onUnauthorized: () => {
+        driverToken = null
+        if (typeof window !== 'undefined') sessionStorage.removeItem(DRIVER_TOKEN_KEY)
+    }
+})
 
 export function DriverApp() {
-  const [mode, setMode] = useState<"credentials" | "token">("credentials");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [tokenInput, setTokenInput] = useState("");
-  const [authenticated, setAuthenticated] = useState(false);
-  const [activeTab, setActiveTab] = useState<DriverPanelTab>("ENTREGA");
-  const [section, setSection] = useState<"panels" | "invites" | "networks" | "requests" | "central">("panels");
-  const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([]);
-  const [selected, setSelected] = useState<DeliveryRecord | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [gpsStatus, setGpsStatus] = useState<string>("Aguardando envio manual");
-  const [trackingSessionId, setTrackingSessionId] = useState<string | null>(null);
-  const watchIdRef = useRef<number | null>(null);
-  const inFlightLocationRef = useRef(false);
-  const refreshTokenRef = useRef<string | null>(null);
-  const refreshTimerRef = useRef<number | null>(null);
+    const [mode, setMode] = useState<'credentials' | 'token'>('credentials')
+    const [email, setEmail] = useState('')
+    const [password, setPassword] = useState('')
+    const [tokenInput, setTokenInput] = useState('')
+    const [authenticated, setAuthenticated] = useState(Boolean(driverToken))
+    const [activeTab, setActiveTab] = useState<DriverPanelTab>('ENTREGA')
+    const [section, setSection] = useState<
+        'panels' | 'invites' | 'networks' | 'requests' | 'central'
+    >('panels')
+    const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([])
+    const [selected, setSelected] = useState<DeliveryRecord | null>(null)
+    const [loading, setLoading] = useState(false)
+    const [error, setError] = useState<string | null>(null)
+    const [gpsStatus, setGpsStatus] = useState<string>('Aguardando envio manual')
+    const [lastCoords, setLastCoords] = useState<{ lat: number; lng: number; at: string } | null>(null)
+    const [trackingSessionId, setTrackingSessionId] = useState<string | null>(null)
+    const watchIdRef = useRef<number | null>(null)
+    const inFlightLocationRef = useRef(false)
+    const refreshTokenRef = useRef<string | null>(null)
+    const refreshTimerRef = useRef<number | null>(null)
 
-  function clearRefreshTimer() {
-    if (refreshTimerRef.current !== null) {
-      window.clearTimeout(refreshTimerRef.current);
-      refreshTimerRef.current = null;
-    }
-  }
-
-  function scheduleRefresh(refreshToken: string, expiresInSeconds: number) {
-    clearRefreshTimer();
-    refreshTokenRef.current = refreshToken;
-    const delayMs = Math.max(10_000, (expiresInSeconds - 30) * 1000);
-    refreshTimerRef.current = window.setTimeout(async () => {
-      const currentRefresh = refreshTokenRef.current;
-      if (!currentRefresh) return;
-      try {
-        const tokenEndpoint = import.meta.env.VITE_OIDC_TOKEN_URL ?? "/oidc/token";
-        const body = new URLSearchParams({
-          grant_type: "refresh_token",
-          client_id: import.meta.env.VITE_OIDC_CLIENT_ID ?? "viagem-rastreada-web",
-          refresh_token: currentRefresh,
-        });
-        const res = await fetch(tokenEndpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: body.toString(),
-        });
-        const data = (await res.json()) as {
-          access_token?: string;
-          refresh_token?: string;
-          expires_in?: number;
-        };
-        if (!res.ok || typeof data.access_token !== "string") {
-          throw new Error("Falha ao renovar token OIDC.");
+    function clearRefreshTimer() {
+        if (refreshTimerRef.current !== null) {
+            window.clearTimeout(refreshTimerRef.current)
+            refreshTimerRef.current = null
         }
-        driverToken = data.access_token;
-        if (data.refresh_token) {
-          scheduleRefresh(data.refresh_token, data.expires_in ?? 300);
-        }
-      } catch {
-        clearRefreshTimer();
-        refreshTokenRef.current = null;
-        driverToken = null;
-        setAuthenticated(false);
-        setError("Sessão expirada. Faça login novamente.");
-      }
-    }, delayMs);
-  }
+    }
 
-  function stopGpsWatch(notifyBackend = true) {
-    if (watchIdRef.current !== null && navigator.geolocation) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-      watchIdRef.current = null;
-    }
-    const activeSessionId = trackingSessionId;
-    setTrackingSessionId(null);
-    if (notifyBackend && activeSessionId && driverToken) {
-      void fetch(`/tracking/sessions/${encodeURIComponent(activeSessionId)}/stop`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${driverToken}`, "Content-Type": "application/json" },
-        body: "{}",
-      });
-    }
-  }
-
-  useEffect(() => () => {
-    clearRefreshTimer();
-    if (watchIdRef.current !== null && navigator.geolocation) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-      watchIdRef.current = null;
-    }
-  }, []);
-
-  async function completeLogin(accessToken: string, refreshToken?: string, expiresIn?: number) {
-    driverToken = accessToken.trim();
-    await api.getMe();
-    const res = await api.listDeliveries({ limit: 20 });
-    setDeliveries(res.deliveries);
-    setSelected(res.deliveries[0] ?? null);
-    if (refreshToken) {
-      scheduleRefresh(refreshToken, expiresIn ?? 300);
-    }
-    setAuthenticated(true);
-  }
-
-  async function handleLogin(e: FormEvent) {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
-    try {
-      if (mode === "credentials") {
-        const tokenEndpoint = import.meta.env.VITE_OIDC_TOKEN_URL ?? "/oidc/token";
-        const body = new URLSearchParams({
-          grant_type: "password",
-          client_id: import.meta.env.VITE_OIDC_CLIENT_ID ?? "viagem-rastreada-web",
-          username: email.trim(),
-          password,
-        });
-        const res = await fetch(tokenEndpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: body.toString(),
-        });
-        const data = (await res.json()) as {
-          access_token?: string;
-          refresh_token?: string;
-          expires_in?: number;
-          error_description?: string;
-        };
-        if (!res.ok || typeof data.access_token !== "string") {
-          throw new Error(data.error_description ?? "Credenciais inválidas ou provedor OIDC indisponível.");
-        }
-        await completeLogin(data.access_token, data.refresh_token, data.expires_in);
-      } else {
-        await completeLogin(tokenInput);
-      }
-    } catch (err) {
-      clearRefreshTimer();
-      refreshTokenRef.current = null;
-      driverToken = null;
-      setError(err instanceof Error ? err.message : "Falha na autenticação.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleTransition(targetStatus: DeliveryStatus) {
-    if (!selected) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await api.transitionDelivery(selected.id, { targetStatus });
-      setSelected(res.delivery);
-      setDeliveries((prev) => prev.map((d) => (d.id === res.delivery.id ? res.delivery : d)));
-      if (res.delivery.status !== DeliveryStatus.IN_TRANSIT && trackingSessionId) {
-        stopGpsWatch(false);
-        setGpsStatus("Rastreamento encerrado.");
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Falha ao atualizar status.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleSendGps() {
-    if (trackingSessionId) {
-      stopGpsWatch(true);
-      setGpsStatus("Rastreamento encerrado.");
-      return;
-    }
-    if (!selected || selected.status !== DeliveryStatus.IN_TRANSIT) {
-      setGpsStatus("Selecione uma entrega em IN_TRANSIT para iniciar o rastreamento.");
-      return;
-    }
-    if (!navigator.geolocation) {
-      setGpsStatus("Geolocalização não suportada neste dispositivo.");
-      return;
-    }
-    setGpsStatus("Iniciando rastreamento...");
-    try {
-      const startRes = await fetch(`/tracking/deliveries/${encodeURIComponent(selected.id)}/start`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(driverToken ? { Authorization: `Bearer ${driverToken}` } : {}),
-        },
-        body: "{}",
-      });
-      const startData = await startRes.json();
-      let sessionId: string | undefined;
-      if (startRes.status === 409) {
-        const existingRes = await fetch(`/tracking/deliveries/${encodeURIComponent(selected.id)}`, {
-          headers: driverToken ? { Authorization: `Bearer ${driverToken}` } : {},
-        });
-        const existingData = await existingRes.json();
-        if (!existingRes.ok || !existingData.sessionId) {
-          throw new Error(startData.message ?? "Sessão de rastreamento já ativa, mas não foi possível recuperá-la.");
-        }
-        sessionId = existingData.sessionId as string;
-      } else {
-        if (!startRes.ok || !startData.session?.id) {
-          throw new Error(startData.message ?? "Não foi possível iniciar a sessão de rastreamento.");
-        }
-        sessionId = startData.session.id as string;
-      }
-      setTrackingSessionId(sessionId);
-      setGpsStatus("Rastreamento ativo — aguardando permissão/posição...");
-
-      watchIdRef.current = navigator.geolocation.watchPosition(
-        async (pos) => {
-          if (inFlightLocationRef.current) return;
-          inFlightLocationRef.current = true;
-          setGpsStatus("Enviando posição...");
-          try {
-            const locRes = await fetch(`/tracking/sessions/${encodeURIComponent(sessionId)}/locations`, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                ...(driverToken ? { Authorization: `Bearer ${driverToken}` } : {}),
-              },
-              body: JSON.stringify({
-                latitude: pos.coords.latitude,
-                longitude: pos.coords.longitude,
-                accuracyM: pos.coords.accuracy,
-                capturedAt: new Date(pos.timestamp).toISOString(),
-              }),
-            });
-            if (!locRes.ok) {
-              const errData = await locRes.json().catch(() => ({}));
-              throw new Error(errData.message ?? "Falha ao enviar posição.");
+    function scheduleRefresh(refreshToken: string, expiresInSeconds: number) {
+        clearRefreshTimer()
+        refreshTokenRef.current = refreshToken
+        const delayMs = Math.max(10_000, (expiresInSeconds - 30) * 1000)
+        refreshTimerRef.current = window.setTimeout(async () => {
+            const currentRefresh = refreshTokenRef.current
+            if (!currentRefresh) return
+            try {
+                const tokenEndpoint = import.meta.env.VITE_OIDC_TOKEN_URL ?? '/oidc/token'
+                const body = new URLSearchParams({
+                    grant_type: 'refresh_token',
+                    client_id: import.meta.env.VITE_OIDC_CLIENT_ID ?? 'viagem-rastreada-web',
+                    refresh_token: currentRefresh
+                })
+                const res = await fetch(tokenEndpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: body.toString()
+                })
+                const data = (await res.json()) as {
+                    access_token?: string
+                    refresh_token?: string
+                    expires_in?: number
+                }
+                if (!res.ok || typeof data.access_token !== 'string') {
+                    throw new Error('Falha ao renovar token OIDC.')
+                }
+                setDriverToken(data.access_token)
+                if (data.refresh_token) {
+                    scheduleRefresh(data.refresh_token, data.expires_in ?? 300)
+                }
+            } catch {
+                clearRefreshTimer()
+                refreshTokenRef.current = null
+                driverToken = null
+                setAuthenticated(false)
+                setError('Sessão expirada. Faça login novamente.')
             }
-            setGpsStatus(
-              `Rastreamento ativo: ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)} (precisão ${Math.round(pos.coords.accuracy)}m)`,
-            );
-          } catch (err) {
-            setGpsStatus(err instanceof Error ? `Erro ao enviar posição: ${err.message}` : "Conexão perdida ao enviar posição.");
-          } finally {
-            inFlightLocationRef.current = false;
-          }
-        },
-        (err) => {
-          setGpsStatus(`Erro de localização: ${err.message}`);
-        },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 },
-      );
-    } catch (err) {
-      setGpsStatus(err instanceof Error ? err.message : "Erro ao iniciar rastreamento.");
+        }, delayMs)
     }
-  }
 
-  if (!authenticated) {
-    return (
-      <div style={{ maxWidth: 420, margin: "40px auto", padding: 24, background: "#fff", borderRadius: 12, border: "1px solid #e2e8f0" }}>
-        <h1 style={{ margin: "0 0 8px", fontSize: 20, color: "#0f172a" }}>Viagem Rastreada Entregador</h1>
-        <p style={{ margin: "0 0 12px", fontSize: 13, color: "#64748b" }}>Autentique-se com sua conta OIDC ou token Bearer.</p>
-        <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-          <button type="button" onClick={() => setMode("credentials")} style={{ flex: 1, padding: 8, borderRadius: 6, border: "1px solid #cbd5e1", background: mode === "credentials" ? "#0284c7" : "#f8fafc", color: mode === "credentials" ? "#fff" : "#475569", fontWeight: 600 }}>
-            E-mail e Senha
-          </button>
-          <button type="button" onClick={() => setMode("token")} style={{ flex: 1, padding: 8, borderRadius: 6, border: "1px solid #cbd5e1", background: mode === "token" ? "#0284c7" : "#f8fafc", color: mode === "token" ? "#fff" : "#475569", fontWeight: 600 }}>
-            Token JWT
-          </button>
-        </div>
-        <form onSubmit={handleLogin} style={{ display: "grid", gap: 12 }}>
-          {mode === "credentials" ? (
-            <>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="E-mail OIDC"
-                required
-                style={{ padding: 10, borderRadius: 6, border: "1px solid #cbd5e1" }}
-              />
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Senha"
-                required
-                style={{ padding: 10, borderRadius: 6, border: "1px solid #cbd5e1" }}
-              />
-            </>
-          ) : (
-            <input
-              type="password"
-              value={tokenInput}
-              onChange={(e) => setTokenInput(e.target.value)}
-              placeholder="Token OIDC Bearer"
-              required
-              style={{ padding: 10, borderRadius: 6, border: "1px solid #cbd5e1" }}
-            />
-          )}
-          {error && <div style={{ color: "#b91c1c", fontSize: 13 }}>{error}</div>}
-          <button type="submit" disabled={loading} style={{ padding: 10, borderRadius: 6, background: "#0284c7", color: "#fff", border: "none", fontWeight: 600 }}>
-            {loading ? "Validando..." : "Entrar"}
-          </button>
-        </form>
-      </div>
-    );
-  }
+    function stopGpsWatch(notifyBackend = true) {
+        if (watchIdRef.current !== null && navigator.geolocation) {
+            navigator.geolocation.clearWatch(watchIdRef.current)
+            watchIdRef.current = null
+        }
+        const activeSessionId = trackingSessionId
+        setTrackingSessionId(null)
+        if (notifyBackend && activeSessionId && driverToken) {
+            void fetch(`/tracking/sessions/${encodeURIComponent(activeSessionId)}/stop`, {
+                method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${driverToken}`,
+                    'Content-Type': 'application/json'
+                },
+                body: '{}'
+            })
+        }
+    }
 
-  return (
-    <div style={{ maxWidth: 480, margin: "0 auto", minHeight: "100vh", display: "flex", flexDirection: "column", background: "#f8fafc" }}>
-      <header style={{ padding: "14px 16px", background: "#0f172a", color: "#fff", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <strong style={{ fontSize: 15 }}>Viagem Rastreada Entregador</strong>
-        <div style={{ display: "flex", gap: 8 }}>
-          <button
-            type="button"
-            onClick={() => setSection((s) => (s === "invites" ? "panels" : "invites"))}
-            style={{ background: section === "invites" ? "#0284c7" : "transparent", color: "#fff", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
-          >
-            {section === "invites" ? "Painéis" : "Convites"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection((s) => (s === "networks" ? "panels" : "networks"))}
-            style={{ background: section === "networks" ? "#0284c7" : "transparent", color: "#fff", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
-          >
-            {section === "networks" ? "Painéis" : "Redes"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection((s) => (s === "requests" ? "panels" : "requests"))}
-            style={{ background: section === "requests" ? "#0284c7" : "transparent", color: "#fff", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
-          >
-            {section === "requests" ? "Painéis" : "Solicitações"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection((s) => (s === "central" ? "panels" : "central"))}
-            style={{ background: section === "central" ? "#059669" : "transparent", color: "#fff", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
-          >
-            Central
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              driverToken = null;
-              setAuthenticated(false);
-            }}
-            style={{ background: "transparent", color: "#94a3b8", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
-          >
-            Sair
-          </button>
-        </div>
-      </header>
+    useEffect(
+        () => () => {
+            clearRefreshTimer()
+            if (watchIdRef.current !== null && navigator.geolocation) {
+                navigator.geolocation.clearWatch(watchIdRef.current)
+                watchIdRef.current = null
+            }
+        },
+        []
+    )
 
-      <nav style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", background: "#fff", borderBottom: "1px solid #e2e8f0" }}>
-        {DRIVER_PANEL_TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            style={{
-              padding: "12px 8px",
-              border: "none",
-              borderBottom: activeTab === tab.id ? "3px solid #0284c7" : "3px solid transparent",
-              background: "transparent",
-              fontWeight: activeTab === tab.id ? 700 : 500,
-              color: activeTab === tab.id ? "#0284c7" : "#64748b",
-              cursor: "pointer",
-            }}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </nav>
+    async function completeLogin(accessToken: string, refreshToken?: string, expiresIn?: number) {
+        setDriverToken(accessToken.trim())
+        await api.getMe()
+        const res = await api.listDeliveries({ limit: 20 })
+        setDeliveries(res.deliveries)
+        setSelected(res.deliveries[0] ?? null)
+        if (refreshToken) {
+            scheduleRefresh(refreshToken, expiresIn ?? 300)
+        }
+        setAuthenticated(true)
+    }
 
-      <main style={{ flex: 1, padding: 16 }}>
-        <div style={{ padding: "8px 12px", marginBottom: 12, borderRadius: 8, background: "#fef3c7", color: "#92400e", fontSize: 12 }}>
-          Segurança: realize ações operacionais somente com o veículo parado em local seguro.
-        </div>
+    async function handleLogin(e: FormEvent) {
+        e.preventDefault()
+        setLoading(true)
+        setError(null)
+        try {
+            if (mode === 'credentials') {
+                const tokenEndpoint = import.meta.env.VITE_OIDC_TOKEN_URL ?? '/oidc/token'
+                const body = new URLSearchParams({
+                    grant_type: 'password',
+                    client_id: import.meta.env.VITE_OIDC_CLIENT_ID ?? 'viagem-rastreada-web',
+                    username: email.trim(),
+                    password
+                })
+                const res = await fetch(tokenEndpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: body.toString()
+                })
+                const data = (await res.json()) as {
+                    access_token?: string
+                    refresh_token?: string
+                    expires_in?: number
+                    error_description?: string
+                }
+                if (!res.ok || typeof data.access_token !== 'string') {
+                    throw new Error(
+                        data.error_description ??
+                            'Credenciais inválidas ou provedor OIDC indisponível.'
+                    )
+                }
+                await completeLogin(data.access_token, data.refresh_token, data.expires_in)
+            } else {
+                await completeLogin(tokenInput)
+            }
+        } catch (err) {
+            clearRefreshTimer()
+            refreshTokenRef.current = null
+            driverToken = null
+            setError(err instanceof Error ? err.message : 'Falha na autenticação.')
+        } finally {
+            setLoading(false)
+        }
+    }
 
-        {error && <div style={{ padding: 10, marginBottom: 12, borderRadius: 6, background: "#fee2e2", color: "#b91c1c", fontSize: 13 }}>{error}</div>}
+    async function handleTransition(targetStatus: DeliveryStatus) {
+        if (!selected) return
+        setLoading(true)
+        setError(null)
+        try {
+            const res = await api.transitionDelivery(selected.id, { targetStatus })
+            setSelected(res.delivery)
+            setDeliveries((prev) => prev.map((d) => (d.id === res.delivery.id ? res.delivery : d)))
+            if (res.delivery.status !== DeliveryStatus.IN_TRANSIT && trackingSessionId) {
+                stopGpsWatch(false)
+                setGpsStatus('Rastreamento encerrado.')
+            }
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Falha ao atualizar status.')
+        } finally {
+            setLoading(false)
+        }
+    }
 
-        {section === "central" ? (
-          <DriverCentralPanel getToken={() => driverToken} />
-        ) : section === "invites" ? (
-          <DriverInvitesPanel getToken={() => driverToken} />
-        ) : section === "networks" ? (
-          <DriverCommercialNetworksPanel getToken={() => driverToken} />
-        ) : section === "requests" ? (
-          <DriverServiceRequestsPanel getToken={() => driverToken} />
-        ) : (
-          <>
-            {activeTab === "MAPA" && (
-          <div style={{ background: "#fff", padding: 16, borderRadius: 10, border: "1px solid #e2e8f0" }}>
-            <h2 style={{ margin: "0 0 8px", fontSize: 17 }}>Painel Mapa & GPS</h2>
-            <p style={{ fontSize: 13, color: "#64748b" }}>{gpsStatus}</p>
-            <button type="button" onClick={handleSendGps} style={{ padding: "10px 14px", borderRadius: 6, background: "#087F70", color: "#fff", border: "none", fontWeight: 600 }}>
-              Capturar Posição GPS Real
-            </button>
-          </div>
-        )}
+    async function handleSendGps() {
+        if (trackingSessionId) {
+            stopGpsWatch(true)
+            setGpsStatus('Rastreamento encerrado.')
+            return
+        }
+        if (!selected || selected.status !== DeliveryStatus.IN_TRANSIT) {
+            setGpsStatus('Selecione uma entrega em IN_TRANSIT para iniciar o rastreamento.')
+            return
+        }
+        if (!navigator.geolocation) {
+            setGpsStatus('Geolocalização não suportada neste dispositivo.')
+            return
+        }
+        setGpsStatus('Iniciando rastreamento...')
+        try {
+            const startRes = await fetch(
+                `/tracking/deliveries/${encodeURIComponent(selected.id)}/start`,
+                {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        ...(driverToken ? { Authorization: `Bearer ${driverToken}` } : {})
+                    },
+                    body: '{}'
+                }
+            )
+            const startData = await startRes.json()
+            let sessionId: string | undefined
+            if (startRes.status === 409) {
+                const existingRes = await fetch(
+                    `/tracking/deliveries/${encodeURIComponent(selected.id)}`,
+                    {
+                        headers: driverToken ? { Authorization: `Bearer ${driverToken}` } : {}
+                    }
+                )
+                const existingData = await existingRes.json()
+                if (!existingRes.ok || !existingData.sessionId) {
+                    throw new Error(
+                        startData.message ??
+                            'Sessão de rastreamento já ativa, mas não foi possível recuperá-la.'
+                    )
+                }
+                sessionId = existingData.sessionId as string
+            } else {
+                if (!startRes.ok || !startData.session?.id) {
+                    throw new Error(
+                        startData.message ?? 'Não foi possível iniciar a sessão de rastreamento.'
+                    )
+                }
+                sessionId = startData.session.id as string
+            }
+            setTrackingSessionId(sessionId)
+            setGpsStatus('Rastreamento ativo — aguardando permissão/posição...')
 
-        {activeTab === "ENTREGA" && (
-          <div style={{ display: "grid", gap: 12 }}>
-            {selected ? (
-              <div style={{ background: "#fff", padding: 16, borderRadius: 10, border: "1px solid #e2e8f0" }}>
-                <h2 style={{ margin: "0 0 8px", fontSize: 17 }}>Entrega {selected.trackingCode}</h2>
-                <p style={{ margin: "0 0 6px", fontSize: 14 }}><strong>Status:</strong> {selected.status}</p>
-                <p style={{ margin: "0 0 6px", fontSize: 14 }}><strong>Coleta:</strong> {selected.pickupAddress}</p>
-                <p style={{ margin: "0 0 12px", fontSize: 14 }}><strong>Destino:</strong> {selected.dropoffAddress}</p>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button type="button" disabled={loading} onClick={() => void handleTransition(DeliveryStatus.IN_TRANSIT)} style={{ padding: "8px 12px", borderRadius: 6, background: "#0284c7", color: "#fff", border: "none" }}>
-                    Iniciar Trânsito
-                  </button>
-                  <button type="button" disabled={loading} onClick={() => void handleTransition(DeliveryStatus.DELIVERED)} style={{ padding: "8px 12px", borderRadius: 6, background: "#15803d", color: "#fff", border: "none" }}>
-                    Finalizar Entrega
-                  </button>
+            watchIdRef.current = navigator.geolocation.watchPosition(
+                async (pos) => {
+                    if (inFlightLocationRef.current) return
+                    inFlightLocationRef.current = true
+                    setGpsStatus('Enviando posição...')
+                    setLastCoords({
+                        lat: pos.coords.latitude,
+                        lng: pos.coords.longitude,
+                        at: new Date().toISOString()
+                    })
+                    try {
+                        const locRes = await fetch(
+                            `/tracking/sessions/${encodeURIComponent(sessionId)}/locations`,
+                            {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    ...(driverToken
+                                        ? { Authorization: `Bearer ${driverToken}` }
+                                        : {})
+                                },
+                                body: JSON.stringify({
+                                    latitude: pos.coords.latitude,
+                                    longitude: pos.coords.longitude,
+                                    accuracyM: pos.coords.accuracy,
+                                    capturedAt: new Date(pos.timestamp).toISOString()
+                                })
+                            }
+                        )
+                        if (!locRes.ok) {
+                            const errData = await locRes.json().catch(() => ({}))
+                            throw new Error(errData.message ?? 'Falha ao enviar posição.')
+                        }
+                        setGpsStatus(
+                            `Rastreamento ativo: ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)} (precisão ${Math.round(pos.coords.accuracy)}m)`
+                        )
+                    } catch (err) {
+                        setGpsStatus(
+                            err instanceof Error
+                                ? `Erro ao enviar posição: ${err.message}`
+                                : 'Conexão perdida ao enviar posição.'
+                        )
+                    } finally {
+                        inFlightLocationRef.current = false
+                    }
+                },
+                (err) => {
+                    setGpsStatus(`Erro de localização: ${err.message}`)
+                },
+                { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+            )
+        } catch (err) {
+            setGpsStatus(err instanceof Error ? err.message : 'Erro ao iniciar rastreamento.')
+        }
+    }
+
+    if (!authenticated) {
+        return (
+            <div
+                style={{
+                    maxWidth: 420,
+                    margin: '40px auto',
+                    padding: 24,
+                    background: '#fff',
+                    borderRadius: 12,
+                    border: '1px solid #e2e8f0'
+                }}
+            >
+                <h1 style={{ margin: '0 0 8px', fontSize: 20, color: '#0f172a' }}>
+                    Viagem Rastreada Entregador
+                </h1>
+                <p style={{ margin: '0 0 12px', fontSize: 13, color: '#64748b' }}>
+                    Autentique-se com sua conta OIDC ou token Bearer.
+                </p>
+                <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+                    <button
+                        type="button"
+                        onClick={() => setMode('credentials')}
+                        style={{
+                            flex: 1,
+                            padding: 8,
+                            borderRadius: 6,
+                            border: '1px solid #cbd5e1',
+                            background: mode === 'credentials' ? '#0284c7' : '#f8fafc',
+                            color: mode === 'credentials' ? '#fff' : '#475569',
+                            fontWeight: 600
+                        }}
+                    >
+                        E-mail e Senha
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setMode('token')}
+                        style={{
+                            flex: 1,
+                            padding: 8,
+                            borderRadius: 6,
+                            border: '1px solid #cbd5e1',
+                            background: mode === 'token' ? '#0284c7' : '#f8fafc',
+                            color: mode === 'token' ? '#fff' : '#475569',
+                            fontWeight: 600
+                        }}
+                    >
+                        Token JWT
+                    </button>
                 </div>
-              </div>
-            ) : (
-              <div style={{ background: "#fff", padding: 16, borderRadius: 10, border: "1px solid #e2e8f0", color: "#64748b" }}>
-                Nenhuma entrega atribuída encontrada ({deliveries.length} carregadas).
-              </div>
-            )}
-          </div>
-        )}
+                <form
+                    onSubmit={handleLogin}
+                    style={{ display: 'grid', gap: 12 }}
+                >
+                    {mode === 'credentials' ? (
+                        <>
+                            <input
+                                type="email"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
+                                placeholder="E-mail OIDC"
+                                required
+                                style={{
+                                    padding: 10,
+                                    borderRadius: 6,
+                                    border: '1px solid #cbd5e1'
+                                }}
+                            />
+                            <input
+                                type="password"
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                placeholder="Senha"
+                                required
+                                style={{
+                                    padding: 10,
+                                    borderRadius: 6,
+                                    border: '1px solid #cbd5e1'
+                                }}
+                            />
+                        </>
+                    ) : (
+                        <input
+                            type="password"
+                            value={tokenInput}
+                            onChange={(e) => setTokenInput(e.target.value)}
+                            placeholder="Token OIDC Bearer"
+                            required
+                            style={{ padding: 10, borderRadius: 6, border: '1px solid #cbd5e1' }}
+                        />
+                    )}
+                    {error && <div style={{ color: '#b91c1c', fontSize: 13 }}>{error}</div>}
+                    <button
+                        type="submit"
+                        disabled={loading}
+                        style={{
+                            padding: 10,
+                            borderRadius: 6,
+                            background: '#0284c7',
+                            color: '#fff',
+                            border: 'none',
+                            fontWeight: 600
+                        }}
+                    >
+                        {loading ? 'Validando...' : 'Entrar'}
+                    </button>
+                </form>
+            </div>
+        )
+    }
 
-        {activeTab === "CHAT" && (
-          <div style={{ background: "#fff", padding: 16, borderRadius: 10, border: "1px solid #e2e8f0" }}>
-            <h2 style={{ margin: "0 0 8px", fontSize: 17 }}>Chat Operacional</h2>
-            <DeliveryChatPanel deliveryId={selected?.id} getToken={() => driverToken} selfRole="DRIVER" />
-          </div>
-        )}
-          </>
-        )}
-      </main>
+    return (
+        <div
+            style={{
+                maxWidth: 480,
+                margin: '0 auto',
+                minHeight: '100vh',
+                display: 'flex',
+                flexDirection: 'column',
+                background: '#f8fafc'
+            }}
+        >
+            <header
+                style={{
+                    padding: '14px 16px',
+                    background: '#0f172a',
+                    color: '#fff',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center'
+                }}
+            >
+                <strong style={{ fontSize: 15 }}>Viagem Rastreada Entregador</strong>
+                <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                        type="button"
+                        onClick={() => setSection((s) => (s === 'invites' ? 'panels' : 'invites'))}
+                        style={{
+                            background: section === 'invites' ? '#0284c7' : 'transparent',
+                            color: '#fff',
+                            border: '1px solid #334155',
+                            borderRadius: 6,
+                            padding: '4px 10px',
+                            cursor: 'pointer'
+                        }}
+                    >
+                        {section === 'invites' ? 'Painéis' : 'Convites'}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() =>
+                            setSection((s) => (s === 'networks' ? 'panels' : 'networks'))
+                        }
+                        style={{
+                            background: section === 'networks' ? '#0284c7' : 'transparent',
+                            color: '#fff',
+                            border: '1px solid #334155',
+                            borderRadius: 6,
+                            padding: '4px 10px',
+                            cursor: 'pointer'
+                        }}
+                    >
+                        {section === 'networks' ? 'Painéis' : 'Redes'}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() =>
+                            setSection((s) => (s === 'requests' ? 'panels' : 'requests'))
+                        }
+                        style={{
+                            background: section === 'requests' ? '#0284c7' : 'transparent',
+                            color: '#fff',
+                            border: '1px solid #334155',
+                            borderRadius: 6,
+                            padding: '4px 10px',
+                            cursor: 'pointer'
+                        }}
+                    >
+                        {section === 'requests' ? 'Painéis' : 'Solicitações'}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setSection((s) => (s === 'central' ? 'panels' : 'central'))}
+                        style={{
+                            background: section === 'central' ? '#059669' : 'transparent',
+                            color: '#fff',
+                            border: '1px solid #334155',
+                            borderRadius: 6,
+                            padding: '4px 10px',
+                            cursor: 'pointer'
+                        }}
+                    >
+                        Central
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            driverToken = null
+                            setAuthenticated(false)
+                        }}
+                        style={{
+                            background: 'transparent',
+                            color: '#94a3b8',
+                            border: '1px solid #334155',
+                            borderRadius: 6,
+                            padding: '4px 10px',
+                            cursor: 'pointer'
+                        }}
+                    >
+                        Sair
+                    </button>
+                </div>
+            </header>
 
-      <footer style={{ padding: 12, display: "flex", justifyContent: "space-between", background: "#fff", borderTop: "1px solid #e2e8f0" }}>
-        <button type="button" onClick={() => setActiveTab(prevDriverPanel(activeTab))} style={{ padding: "6px 12px", borderRadius: 6, border: "1px solid #cbd5e1", background: "#fff" }}>
-          ← Anterior
-        </button>
-        <button type="button" onClick={() => setActiveTab(nextDriverPanel(activeTab))} style={{ padding: "6px 12px", borderRadius: 6, border: "1px solid #cbd5e1", background: "#fff" }}>
-          Próximo →
-        </button>
-      </footer>
-    </div>
-  );
+            <nav
+                style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, 1fr)',
+                    background: '#fff',
+                    borderBottom: '1px solid #e2e8f0'
+                }}
+            >
+                {DRIVER_PANEL_TABS.map((tab) => (
+                    <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setActiveTab(tab.id)}
+                        style={{
+                            padding: '12px 8px',
+                            border: 'none',
+                            borderBottom:
+                                activeTab === tab.id
+                                    ? '3px solid #0284c7'
+                                    : '3px solid transparent',
+                            background: 'transparent',
+                            fontWeight: activeTab === tab.id ? 700 : 500,
+                            color: activeTab === tab.id ? '#0284c7' : '#64748b',
+                            cursor: 'pointer'
+                        }}
+                    >
+                        {tab.label}
+                    </button>
+                ))}
+            </nav>
+
+            <main style={{ flex: 1, padding: 16 }}>
+                <div
+                    style={{
+                        padding: '8px 12px',
+                        marginBottom: 12,
+                        borderRadius: 8,
+                        background: '#fef3c7',
+                        color: '#92400e',
+                        fontSize: 12
+                    }}
+                >
+                    Segurança: realize ações operacionais somente com o veículo parado em local
+                    seguro.
+                </div>
+
+                {error && (
+                    <div
+                        style={{
+                            padding: 10,
+                            marginBottom: 12,
+                            borderRadius: 6,
+                            background: '#fee2e2',
+                            color: '#b91c1c',
+                            fontSize: 13
+                        }}
+                    >
+                        {error}
+                    </div>
+                )}
+
+                {section === 'central' ? (
+                    <DriverCentralPanel getToken={() => driverToken} />
+                ) : section === 'invites' ? (
+                    <DriverInvitesPanel getToken={() => driverToken} />
+                ) : section === 'networks' ? (
+                    <DriverCommercialNetworksPanel getToken={() => driverToken} />
+                ) : section === 'requests' ? (
+                    <DriverServiceRequestsPanel getToken={() => driverToken} />
+                ) : (
+                    <>
+                        {activeTab === 'MAPA' && (
+                            <div
+                                style={{
+                                    background: '#fff',
+                                    padding: 16,
+                                    borderRadius: 10,
+                                    border: '1px solid #e2e8f0'
+                                }}
+                            >
+                                <h2 style={{ margin: '0 0 8px', fontSize: 17 }}>
+                                    Painel Mapa & GPS
+                                </h2>
+                                <p style={{ fontSize: 13, color: '#64748b' }}>{gpsStatus}</p>
+                                <div style={{ marginBottom: 12 }}>
+                                    <LiveDeliveryMap
+                                        driverLat={lastCoords?.lat}
+                                        driverLng={lastCoords?.lng}
+                                        destinationLabel={selected?.dropoffAddress}
+                                        gpsStatus={
+                                            gpsStatus.includes('negada')
+                                                ? 'denied'
+                                                : gpsStatus.includes('suportada')
+                                                  ? 'unavailable'
+                                                  : gpsStatus.includes('Erro')
+                                                    ? 'error'
+                                                    : trackingSessionId
+                                                      ? 'watching'
+                                                      : 'idle'
+                                        }
+                                        socketConnected={Boolean(trackingSessionId)}
+                                        lastUpdatedAt={lastCoords?.at}
+                                    />
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={handleSendGps}
+                                    style={{
+                                        padding: '10px 14px',
+                                        borderRadius: 6,
+                                        background: '#087F70',
+                                        color: '#fff',
+                                        border: 'none',
+                                        fontWeight: 600
+                                    }}
+                                >
+                                    Capturar Posição GPS Real
+                                </button>
+                            </div>
+                        )}
+
+                        {activeTab === 'ENTREGA' && (
+                            <div style={{ display: 'grid', gap: 12 }}>
+                                {selected ? (
+                                    <div
+                                        style={{
+                                            background: '#fff',
+                                            padding: 16,
+                                            borderRadius: 10,
+                                            border: '1px solid #e2e8f0'
+                                        }}
+                                    >
+                                        <h2 style={{ margin: '0 0 8px', fontSize: 17 }}>
+                                            Entrega {selected.trackingCode}
+                                        </h2>
+                                        <p style={{ margin: '0 0 6px', fontSize: 14 }}>
+                                            <strong>Status:</strong> {selected.status}
+                                        </p>
+                                        <p style={{ margin: '0 0 6px', fontSize: 14 }}>
+                                            <strong>Coleta:</strong> {selected.pickupAddress}
+                                        </p>
+                                        <p style={{ margin: '0 0 12px', fontSize: 14 }}>
+                                            <strong>Destino:</strong> {selected.dropoffAddress}
+                                        </p>
+                                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                                            <button
+                                                type="button"
+                                                disabled={loading}
+                                                onClick={() =>
+                                                    void handleTransition(DeliveryStatus.IN_TRANSIT)
+                                                }
+                                                style={{
+                                                    padding: '8px 12px',
+                                                    borderRadius: 6,
+                                                    background: '#0284c7',
+                                                    color: '#fff',
+                                                    border: 'none'
+                                                }}
+                                            >
+                                                Iniciar Trânsito
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={loading}
+                                                onClick={() =>
+                                                    void handleTransition(DeliveryStatus.DELIVERED)
+                                                }
+                                                style={{
+                                                    padding: '8px 12px',
+                                                    borderRadius: 6,
+                                                    background: '#15803d',
+                                                    color: '#fff',
+                                                    border: 'none'
+                                                }}
+                                            >
+                                                Finalizar Entrega
+                                            </button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div
+                                        style={{
+                                            background: '#fff',
+                                            padding: 16,
+                                            borderRadius: 10,
+                                            border: '1px solid #e2e8f0',
+                                            color: '#64748b'
+                                        }}
+                                    >
+                                        Nenhuma entrega atribuída encontrada ({deliveries.length}{' '}
+                                        carregadas).
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {activeTab === 'CHAT' && (
+                            <div
+                                style={{
+                                    background: '#fff',
+                                    padding: 16,
+                                    borderRadius: 10,
+                                    border: '1px solid #e2e8f0'
+                                }}
+                            >
+                                <h2 style={{ margin: '0 0 8px', fontSize: 17 }}>
+                                    Chat Operacional
+                                </h2>
+                                <DeliveryChatPanel
+                                    deliveryId={selected?.id}
+                                    getToken={() => driverToken}
+                                    selfRole="DRIVER"
+                                />
+                            </div>
+                        )}
+                    </>
+                )}
+            </main>
+
+            <footer
+                style={{
+                    padding: 12,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    background: '#fff',
+                    borderTop: '1px solid #e2e8f0'
+                }}
+            >
+                <button
+                    type="button"
+                    onClick={() => setActiveTab(prevDriverPanel(activeTab))}
+                    style={{
+                        padding: '6px 12px',
+                        borderRadius: 6,
+                        border: '1px solid #cbd5e1',
+                        background: '#fff'
+                    }}
+                >
+                    ← Anterior
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setActiveTab(nextDriverPanel(activeTab))}
+                    style={{
+                        padding: '6px 12px',
+                        borderRadius: 6,
+                        border: '1px solid #cbd5e1',
+                        background: '#fff'
+                    }}
+                >
+                    Próximo →
+                </button>
+            </footer>
+        </div>
+    )
 }

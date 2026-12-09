@@ -34,6 +34,10 @@ export function CustomerServiceRequestsPanel({ getToken }: { getToken: () => str
   const [driverProfileId, setDriverProfileId] = useState("");
   const [pickupAddress, setPickupAddress] = useState("");
   const [dropoffAddress, setDropoffAddress] = useState("");
+  const [pickupSuggestions, setPickupSuggestions] = useState<Array<{ formattedAddress: string; lat: number; lng: number; precisionLevel: string }>>([]);
+  const [dropoffSuggestions, setDropoffSuggestions] = useState<Array<{ formattedAddress: string; lat: number; lng: number; precisionLevel: string }>>([]);
+  const [pickupPrecision, setPickupPrecision] = useState<string | null>(null);
+  const [dropoffPrecision, setDropoffPrecision] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
   const [quoteLoading, setQuoteLoading] = useState(false);
@@ -212,22 +216,102 @@ export function CustomerServiceRequestsPanel({ getToken }: { getToken: () => str
             })}
           </select>
         )}
-        <input
-          type="text"
-          value={pickupAddress}
-          onChange={(e) => setPickupAddress(e.target.value)}
-          placeholder="Endereço de retirada"
-          required
-          style={{ padding: 8, borderRadius: 6, border: "1px solid #cbd5e1" }}
-        />
-        <input
-          type="text"
-          value={dropoffAddress}
-          onChange={(e) => setDropoffAddress(e.target.value)}
-          placeholder="Endereço de destino"
-          required
-          style={{ padding: 8, borderRadius: 6, border: "1px solid #cbd5e1" }}
-        />
+        <div style={{ position: "relative" }}>
+          <input
+            type="text"
+            value={pickupAddress}
+            onChange={(e) => {
+              const val = e.target.value;
+              setPickupAddress(val);
+              setPickupPrecision(null);
+              if (val.trim().length < 3) {
+                setPickupSuggestions([]);
+                return;
+              }
+              const token = getToken();
+              fetch(`/service-requests/address-suggestions?q=${encodeURIComponent(val.trim())}`, {
+                headers: token ? { Authorization: `Bearer ${token}` } : {},
+              })
+                .then((r) => (r.ok ? r.json() : { suggestions: [] }))
+                .then((d) => setPickupSuggestions(d.suggestions ?? []))
+                .catch(() => setPickupSuggestions([]));
+            }}
+            placeholder="Endereço de retirada"
+            required
+            style={{ width: "100%", padding: 8, borderRadius: 6, border: "1px solid #cbd5e1", boxSizing: "border-box" }}
+          />
+          {pickupPrecision && (
+            <span style={{ fontSize: 11, color: pickupPrecision === "EXACT_ADDRESS" ? "#0f766e" : "#b45309" }}>
+              {pickupPrecision === "EXACT_ADDRESS" ? "ENDEREÇO CONFIRMADO" : "LOCALIZAÇÃO APROXIMADA"}
+            </span>
+          )}
+          {pickupSuggestions.length > 0 && (
+            <div style={{ border: "1px solid #cbd5e1", borderRadius: 6, background: "#fff", marginTop: 2, maxHeight: 150, overflowY: "auto" }}>
+              {pickupSuggestions.map((s, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => {
+                    setPickupAddress(s.formattedAddress);
+                    setPickupPrecision(s.precisionLevel);
+                    setPickupSuggestions([]);
+                  }}
+                  style={{ display: "block", width: "100%", textAlign: "left", padding: "6px 8px", border: "none", borderBottom: "1px solid #f1f5f9", background: "transparent", cursor: "pointer", fontSize: 12 }}
+                >
+                  {s.formattedAddress}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div style={{ position: "relative" }}>
+          <input
+            type="text"
+            value={dropoffAddress}
+            onChange={(e) => {
+              const val = e.target.value;
+              setDropoffAddress(val);
+              setDropoffPrecision(null);
+              if (val.trim().length < 3) {
+                setDropoffSuggestions([]);
+                return;
+              }
+              const token = getToken();
+              fetch(`/service-requests/address-suggestions?q=${encodeURIComponent(val.trim())}`, {
+                headers: token ? { Authorization: `Bearer ${token}` } : {},
+              })
+                .then((r) => (r.ok ? r.json() : { suggestions: [] }))
+                .then((d) => setDropoffSuggestions(d.suggestions ?? []))
+                .catch(() => setDropoffSuggestions([]));
+            }}
+            placeholder="Endereço de destino"
+            required
+            style={{ width: "100%", padding: 8, borderRadius: 6, border: "1px solid #cbd5e1", boxSizing: "border-box" }}
+          />
+          {dropoffPrecision && (
+            <span style={{ fontSize: 11, color: dropoffPrecision === "EXACT_ADDRESS" ? "#0f766e" : "#b45309" }}>
+              {dropoffPrecision === "EXACT_ADDRESS" ? "ENDEREÇO CONFIRMADO" : "LOCALIZAÇÃO APROXIMADA"}
+            </span>
+          )}
+          {dropoffSuggestions.length > 0 && (
+            <div style={{ border: "1px solid #cbd5e1", borderRadius: 6, background: "#fff", marginTop: 2, maxHeight: 150, overflowY: "auto" }}>
+              {dropoffSuggestions.map((s, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => {
+                    setDropoffAddress(s.formattedAddress);
+                    setDropoffPrecision(s.precisionLevel);
+                    setDropoffSuggestions([]);
+                  }}
+                  style={{ display: "block", width: "100%", textAlign: "left", padding: "6px 8px", border: "none", borderBottom: "1px solid #f1f5f9", background: "transparent", cursor: "pointer", fontSize: 12 }}
+                >
+                  {s.formattedAddress}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <input
           type="text"
           value={notes}

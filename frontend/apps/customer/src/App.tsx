@@ -1,17 +1,27 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { io, type Socket } from "socket.io-client";
+import { CustomerLiveMap } from "./LiveDeliveryMap";
 import { createApiClient, type DeliveryRecord, type DeliveryTrackingResponse } from "@viagem-segura/api-client";
 import { formatDeliveryStatusLabel } from "./CustomerDelivery";
 import { CustomerInvitePanel } from "./CustomerInvitePanel";
 import { CustomerServiceRequestsPanel } from "./CustomerServiceRequestsPanel";
 import { DeliveryChatPanel } from "./DeliveryChatPanel";
 
-let customerToken: string | null = null;
+const CUSTOMER_TOKEN_KEY = "vr_customer_token";
+let customerToken: string | null = typeof window !== "undefined" ? sessionStorage.getItem(CUSTOMER_TOKEN_KEY) : null;
+function setCustomerToken(token: string | null) {
+  customerToken = token;
+  if (typeof window !== "undefined") {
+    if (token) sessionStorage.setItem(CUSTOMER_TOKEN_KEY, token);
+    else sessionStorage.removeItem(CUSTOMER_TOKEN_KEY);
+  }
+}
 const api = createApiClient({
   baseUrl: import.meta.env.VITE_API_URL ?? "",
   getToken: () => customerToken,
   onUnauthorized: () => {
     customerToken = null;
+    if (typeof window !== "undefined") sessionStorage.removeItem(CUSTOMER_TOKEN_KEY);
   },
 });
 
@@ -20,7 +30,7 @@ export function CustomerApp() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [tokenInput, setTokenInput] = useState("");
-  const [authenticated, setAuthenticated] = useState(false);
+  const [authenticated, setAuthenticated] = useState(Boolean(customerToken));
   const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([]);
   const [tracking, setTracking] = useState<DeliveryTrackingResponse | null>(null);
   const [socketStatus, setSocketStatus] = useState<string>("Desconectado");
@@ -64,7 +74,7 @@ export function CustomerApp() {
         if (!res.ok || typeof data.access_token !== "string") {
           throw new Error("Falha ao renovar token OIDC.");
         }
-        customerToken = data.access_token;
+        setCustomerToken(data.access_token);
         if (data.refresh_token) {
           scheduleRefresh(data.refresh_token, data.expires_in ?? 300);
         }
@@ -143,7 +153,7 @@ export function CustomerApp() {
   }, [authenticated, deliveries]);
 
   async function completeLogin(accessToken: string, refreshToken?: string, expiresIn?: number) {
-    customerToken = accessToken.trim();
+    setCustomerToken(accessToken.trim());
     await api.getMe();
     const res = await api.listDeliveries({ limit: 20 });
     setDeliveries(res.deliveries);
@@ -324,6 +334,17 @@ export function CustomerApp() {
               <p style={{ margin: "4px 0 0", fontSize: 11, color: "#64748b" }}>
                 Tempo real: {socketStatus}
               </p>
+              {d.id === (deliveries.find((x) => x.status === "IN_TRANSIT") ?? deliveries.find((x) => x.status === "DISPATCHED") ?? deliveries[0])?.id && (
+                <div style={{ marginTop: 12 }}>
+                  <CustomerLiveMap
+                    driverLat={tracking?.lastLocation?.latitude}
+                    driverLng={tracking?.lastLocation?.longitude}
+                    destinationLabel={d.dropoffAddress}
+                    socketConnected={socketStatus.startsWith("Conectado")}
+                    lastUpdatedAt={tracking?.lastLocation?.receivedAt}
+                  />
+                </div>
+              )}
               {d.id === (deliveries.find((x) => x.status === "IN_TRANSIT") ?? deliveries.find((x) => x.status === "DISPATCHED") ?? deliveries[0])?.id && (
                 <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #e2e8f0" }}>
                   <strong style={{ display: "block", marginBottom: 8, fontSize: 13 }}>Chat da Entrega</strong>

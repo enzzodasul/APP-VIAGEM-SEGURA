@@ -17,7 +17,7 @@ import {
   generateServiceTrackingCode,
   ServiceRequestDomainError,
 } from "./service-requests.service.js";
-import { quoteRouteAndPrice } from "../routes/routing.service.js";
+import { quoteRouteAndPrice, searchAddressSuggestions } from "../routes/routing.service.js";
 
 const createServiceRequestSchema = z.object({
   driverProfileId: z.string().uuid(),
@@ -41,6 +41,25 @@ function handleError(err: unknown, reply: FastifyReply) {
 }
 
 export const serviceRequestsRoutes: FastifyPluginAsync = async (fastify) => {
+  fastify.get<{ Querystring: { q?: string } }>(
+    "/address-suggestions",
+    { config: { access: { resource: "service-requests", action: "create" } } },
+    async (request, reply) => {
+      const q = request.query?.q?.trim() ?? "";
+      if (q.length < 3) {
+        return reply.code(200).send({ suggestions: [] });
+      }
+      try {
+        const suggestions = await searchAddressSuggestions(q);
+        return reply.code(200).send({ suggestions });
+      } catch (err) {
+        return reply.code(502).send({
+          error: "GEOCODING_UNAVAILABLE",
+          message: err instanceof Error ? err.message : "Serviço de geocodificação indisponível.",
+        });
+      }
+    },
+  );
   // POST /service-requests/quote
   fastify.post("/quote", async (request, reply) => {
     const user = request.user;

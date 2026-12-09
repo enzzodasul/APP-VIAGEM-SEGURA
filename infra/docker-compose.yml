@@ -45,6 +45,52 @@ services:
     volumes:
       - ./keycloak/realm-dev.json:/opt/keycloak/data/import/realm-dev.json:ro
 
+  photon:
+    image: rtuszik/photon-docker:latest
+    container_name: viagem-segura-photon
+    profiles: ["geo"]
+    restart: unless-stopped
+    ports:
+      - "2322:2322"
+    environment:
+      - UPDATE_STRATEGY=SEQUENTIAL
+      - REGION=${OSM_PHOTON_REGION:-south-america}
+    volumes:
+      - photon_data:/photon/photon_data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:2322/api?q=paulista || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  valhalla:
+    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+    container_name: viagem-segura-valhalla
+    profiles: ["geo"]
+    restart: unless-stopped
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    ports:
+      - "8002:8002"
+    environment:
+      - tile_urls=${OSM_VALHALLA_PBF_URL:-https://download.geofabrik.de/south-america/brazil/sudeste-latest.osm.pbf}
+      - use_tiles_ignore_pbf=True
+      - build_elevation=False
+      - build_admins=True
+      - build_time_zones=False
+      - server_threads=4
+    volumes:
+      - valhalla_tiles:/custom_files
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8002/status || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
 volumes:
   postgres_data:
   redis_data:
+  photon_data:
+  valhalla_tiles:
