@@ -10,7 +10,13 @@ interface DriverServiceRequest {
     expiresAt: string
 }
 
-export function DriverServiceRequestsPanel({ getToken }: { getToken: () => string | null }) {
+export function DriverServiceRequestsPanel({
+    getToken,
+    onAccepted
+}: {
+    getToken: () => string | null
+    onAccepted?: () => void
+}) {
     const [requests, setRequests] = useState<DriverServiceRequest[]>([])
     const [isOnline, setIsOnline] = useState<boolean>(false)
     const [loading, setLoading] = useState(false)
@@ -99,6 +105,9 @@ export function DriverServiceRequestsPanel({ getToken }: { getToken: () => strin
                     : 'Solicitação recusada.'
             )
             await load()
+            if (action === 'accept' && onAccepted) {
+                onAccepted()
+            }
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Erro ao responder solicitação.')
         } finally {
