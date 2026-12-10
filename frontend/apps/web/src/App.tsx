@@ -3,6 +3,7 @@ import type { MembershipRole } from "@viagem-segura/types";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { AppLayout } from "./layouts/AppLayout";
 import { LoginPage } from "./pages/LoginPage";
+import { PortalPage } from "./pages/PortalPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DeliveriesPage } from "./pages/DeliveriesPage";
 import { DeliveryDetailPage } from "./pages/DeliveryDetailPage";
@@ -37,6 +38,7 @@ export function App() {
     <AuthProvider>
       <BrowserRouter>
         <Routes>
+          <Route path="/" element={<PortalPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route element={<AppLayout />}>
             <Route
