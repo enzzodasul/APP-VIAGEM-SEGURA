@@ -29,6 +29,9 @@ const permissionMatrix: Record<MembershipRole, Array<{ resource: string; action:
     { resource: "tracking", action: "close" },
     { resource: "user", action: "read" },
     { resource: "user", action: "update" },
+    { resource: "users", action: "read" },
+    { resource: "users", action: "create" },
+    { resource: "users", action: "update" },
   ],
   DISPATCHER: [
     { resource: "delivery", action: "read" },
