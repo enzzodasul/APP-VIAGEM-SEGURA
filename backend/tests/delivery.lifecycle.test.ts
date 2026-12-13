@@ -159,6 +159,10 @@ function applySelect<T extends Record<string, unknown>>(row: T, select?: Record<
 
 function createMockPrisma() {
   const client: any = {
+    user: {
+      findUnique: async ({ where }: any) =>
+        where?.oidcSubject ? { id: where.oidcSubject, isActive: true } : null,
+    },
     membership: {
       findUnique: async ({ where, select }: any) => {
         const key = where?.userId_organizationId;

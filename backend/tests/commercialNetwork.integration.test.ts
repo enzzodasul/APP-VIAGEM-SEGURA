@@ -76,6 +76,10 @@ function createInMemoryCommercialPrisma() {
   const events: Array<{ id: string; memberId: string; toStatus: CommercialMemberStatus }> = [];
 
   const prismaMock = {
+    user: {
+      findUnique: async ({ where }: any) =>
+        where?.oidcSubject ? { id: where.oidcSubject, isActive: true } : null,
+    },
     membership: {
       findUnique: async ({ where }: any) =>
         memberships.find(

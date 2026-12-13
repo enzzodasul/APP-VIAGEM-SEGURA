@@ -93,6 +93,10 @@ function applySelect(row: any, select?: Record<string, boolean>) {
 
 function createMockPrisma() {
   const client: any = {
+    user: {
+      findUnique: async ({ where }: any) =>
+        where?.oidcSubject ? { id: where.oidcSubject, isActive: true } : null,
+    },
     membership: {
       findUnique: async ({ where, select }: any) => {
         const key = where?.userId_organizationId;

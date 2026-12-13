@@ -64,8 +64,8 @@ function addDelivery(overrides: Partial<Delivery> & { id: string; organizationId
   return d;
 }
 
-function addMembership(userId: string, orgId: string, role: string) {
-  memberships.push({ userId, organizationId: orgId, role });
+function addMembership(userId: string, orgId: string, role: string, status = "ACTIVE") {
+  memberships.push({ userId, organizationId: orgId, role, status });
 }
 
 // ---------------------------------------------------------------
@@ -162,6 +162,16 @@ function createMockPrisma() {
 
       findUnique: async ({ where }: any) =>
         deliveries.find((d) => d.id === where.id) ?? null,
+    },
+
+    user: {
+      findUnique: async ({ where }: any) => {
+        if (!where?.oidcSubject) return null;
+        if (where.oidcSubject === "kc-sub-distinct-1") {
+          return { id: "user-owner", isActive: true };
+        }
+        return { id: where.oidcSubject, isActive: true };
+      },
     },
 
     membership: {
@@ -444,6 +454,22 @@ describe("Delivery routes – auth, ACL & multi-tenant", () => {
     const body = JSON.parse(res.body);
     assert.equal(body.user.sub, "admin-1");
     assert.equal(body.org.id, "org-a");
+    assert.equal(body.org.role, "ADMIN");
+  });
+
+  test("GET /me – resolves membership when Keycloak sub differs from internal User.id", async () => {
+    addMembership("user-owner", "org-distinct", "ADMIN");
+    await setupApp({ sub: "kc-sub-distinct-1", org: "org-distinct", email: "distinct@org.test" });
+
+    const res = await app.inject({
+      method: "GET",
+      url: "/me",
+      headers: { authorization: "Bearer valid-token" },
+    });
+    assert.equal(res.statusCode, 200);
+    const body = JSON.parse(res.body);
+    assert.equal(body.user.sub, "kc-sub-distinct-1");
+    assert.equal(body.org.id, "org-distinct");
     assert.equal(body.org.role, "ADMIN");
   });
 });
