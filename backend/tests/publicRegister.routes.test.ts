@@ -308,12 +308,11 @@ describe("Public registration routes – DRIVER and CUSTOMER", () => {
   it("Redis rate limit is shared across simulated instances and fails closed on Redis error", async () => {
     const store = new Map<string, number>();
     const sharedRedis = {
-      incr: async (key: string) => {
+      eval: async (_script: string, _numKeys: number, key: string) => {
         const next = (store.get(key) ?? 0) + 1;
         store.set(key, next);
         return next;
       },
-      expire: async () => 1,
     };
 
     const app1 = await buildTestApp(sharedRedis);
@@ -347,10 +346,9 @@ describe("Public registration routes – DRIVER and CUSTOMER", () => {
     assert.equal(blockedRes.statusCode, 429);
 
     const brokenRedis = {
-      incr: async () => {
+      eval: async () => {
         throw new Error("Redis connection lost");
       },
-      expire: async () => 1,
     };
     const appBroken = await buildTestApp(brokenRedis);
     const unavailableRes = await appBroken.inject({

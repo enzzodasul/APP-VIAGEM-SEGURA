@@ -48,6 +48,14 @@ function checkMemoryRateLimit(ip: string): boolean {
   return true;
 }
 
+const RATE_LIMIT_LUA = `
+local current = redis.call("INCR", KEYS[1])
+if current == 1 then
+  redis.call("EXPIRE", KEYS[1], ARGV[1])
+end
+return current
+`;
+
 async function checkRateLimit(fastify: any, ip: string): Promise<"ok" | "limited" | "unavailable"> {
   const redis = fastify.redis;
   if (!redis) {
@@ -55,10 +63,14 @@ async function checkRateLimit(fastify: any, ip: string): Promise<"ok" | "limited
   }
   try {
     const key = `ratelimit:public_register:${ip}`;
-    const count = await redis.incr(key);
-    if (count === 1) {
-      await redis.expire(key, RATE_LIMIT_WINDOW_SEC);
-    }
+    const count =
+      typeof redis.eval === "function"
+        ? Number(await redis.eval(RATE_LIMIT_LUA, 1, key, RATE_LIMIT_WINDOW_SEC))
+        : await (async () => {
+            const c = await redis.incr(key);
+            if (c === 1) await redis.expire(key, RATE_LIMIT_WINDOW_SEC);
+            return c;
+          })();
     return count <= RATE_LIMIT_MAX ? "ok" : "limited";
   } catch (err) {
     fastify.log.error({ err, ip }, "Redis rate limit check failed for public register");
