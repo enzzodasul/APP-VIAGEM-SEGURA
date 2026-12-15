@@ -131,7 +131,18 @@ export function App() {
               }
             />
           </Route>
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          <Route
+            path="*"
+            element={
+              <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 24, textAlign: "center", background: "#f8fafc", color: "#0f172a" }}>
+                <h1 style={{ fontSize: 48, margin: "0 0 8px", fontWeight: 700 }}>404</h1>
+                <p style={{ margin: "0 0 20px", color: "#475569" }}>Página não encontrada.</p>
+                <a href="/" style={{ padding: "10px 18px", borderRadius: 8, background: "#0284c7", color: "#fff", textDecoration: "none", fontWeight: 600 }}>
+                  Voltar à página inicial
+                </a>
+              </div>
+            }
+          />
         </Routes>
       </BrowserRouter>
     </AuthProvider>
