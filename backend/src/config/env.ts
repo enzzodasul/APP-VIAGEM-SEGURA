@@ -26,6 +26,7 @@ const envSchema = z.object({
   KEYCLOAK_ADMIN_REALM: z.string().optional(),
   KEYCLOAK_ADMIN_CLIENT_ID: z.string().optional(),
   KEYCLOAK_ADMIN_CLIENT_SECRET: z.string().optional(),
+  PUBLIC_SIGNUP_ORG_ID: z.string().uuid().optional(),
   SESSION_SECRET: z.string().min(16).default("dev_secret_key_minimum_length_32_chars"),
 });
 

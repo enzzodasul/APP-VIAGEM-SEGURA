@@ -3,7 +3,7 @@ import { env } from "../../config/env.js";
 export interface KeycloakCreateUserInput {
   email: string;
   name: string;
-  password: string;
+  password?: string;
   enabled: boolean;
 }
 
@@ -84,7 +84,9 @@ export async function createKeycloakUser(input: KeycloakCreateUserInput): Promis
       lastName,
       enabled: input.enabled,
       emailVerified: true,
-      credentials: [{ type: "password", value: input.password, temporary: false }],
+      ...(input.password
+        ? { credentials: [{ type: "password", value: input.password, temporary: false }] }
+        : { requiredActions: ["UPDATE_PASSWORD"] }),
     }),
     signal: AbortSignal.timeout(8000),
   });
@@ -102,6 +104,30 @@ export async function createKeycloakUser(input: KeycloakCreateUserInput): Promis
     throw new KeycloakAdminError(502, "KEYCLOAK_SUB_MISSING", "Keycloak não retornou o identificador do usuário.");
   }
   return sub;
+}
+
+export async function sendKeycloakUpdatePasswordEmail(oidcSubject: string): Promise<void> {
+  const cfg = getKeycloakConfig();
+  const token = await getAdminAccessToken();
+  const url = `${cfg.baseUrl}/admin/realms/${encodeURIComponent(cfg.realm)}/users/${encodeURIComponent(oidcSubject)}/execute-actions-email`;
+
+  const res = await fetch(url, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(["UPDATE_PASSWORD"]),
+    signal: AbortSignal.timeout(8000),
+  });
+
+  if (!res.ok) {
+    throw new KeycloakAdminError(
+      502,
+      "KEYCLOAK_INVITE_FAILED",
+      "Falha ao enviar convite de definição de senha pelo Keycloak.",
+    );
+  }
 }
 
 export async function updateKeycloakUser(

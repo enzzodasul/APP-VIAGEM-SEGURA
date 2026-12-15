@@ -428,4 +428,149 @@ describe("Users routes – RBAC, multi-tenant isolation & Keycloak compensation"
       globalThis.fetch = originalFetch;
     }
   });
+
+  it("POST /users without password creates CUSTOMER, omits credentials, and sends UPDATE_PASSWORD invite after DB transaction", async () => {
+    env.KEYCLOAK_ADMIN_URL = "http://kc.local";
+    env.KEYCLOAK_ADMIN_REALM = "viagem";
+    env.KEYCLOAK_ADMIN_CLIENT_ID = "admin-cli";
+    env.KEYCLOAK_ADMIN_CLIENT_SECRET = "secret";
+
+    const originalFetch = globalThis.fetch;
+    const kcSub = "kc-invite-sub-1";
+    let createdPayload: any = null;
+    let inviteCalled = false;
+    let userAlreadyInDbWhenInviteCalled = false;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/protocol/openid-connect/token")) {
+        return new Response(JSON.stringify({ access_token: "adm-tok" }), { status: 200 });
+      }
+      if (url.endsWith("/users") && init?.method === "POST") {
+        createdPayload = JSON.parse(String(init.body));
+        return new Response(null, {
+          status: 201,
+          headers: { location: `http://kc.local/admin/realms/viagem/users/${kcSub}` },
+        });
+      }
+      if (url.endsWith(`/users/${kcSub}/execute-actions-email`) && init?.method === "PUT") {
+        inviteCalled = true;
+        userAlreadyInDbWhenInviteCalled = usersDb.some((u) => u.oidcSubject === kcSub);
+        return new Response(null, { status: 204 });
+      }
+      return new Response("Not Found", { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const app = await buildTestApp();
+      const res = await app.inject({
+        method: "POST",
+        url: "/users",
+        headers: { authorization: "Bearer token" },
+        payload: {
+          name: "Cliente Convite",
+          email: "cliente.convite@org1.test",
+          role: "CUSTOMER",
+        },
+      });
+      assert.equal(res.statusCode, 201);
+      const body = res.json();
+      assert.equal(body.inviteSent, true);
+      assert.equal(createdPayload.credentials, undefined);
+      assert.deepEqual(createdPayload.requiredActions, ["UPDATE_PASSWORD"]);
+      assert.equal(inviteCalled, true);
+      assert.equal(userAlreadyInDbWhenInviteCalled, true);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("POST /users without password reports inviteSent=false and inviteError when invite email fails", async () => {
+    env.KEYCLOAK_ADMIN_URL = "http://kc.local";
+    env.KEYCLOAK_ADMIN_REALM = "viagem";
+    env.KEYCLOAK_ADMIN_CLIENT_ID = "admin-cli";
+    env.KEYCLOAK_ADMIN_CLIENT_SECRET = "secret";
+
+    const originalFetch = globalThis.fetch;
+    const kcSub = "kc-invite-fail-1";
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/protocol/openid-connect/token")) {
+        return new Response(JSON.stringify({ access_token: "adm-tok" }), { status: 200 });
+      }
+      if (url.endsWith("/users") && init?.method === "POST") {
+        return new Response(null, {
+          status: 201,
+          headers: { location: `http://kc.local/admin/realms/viagem/users/${kcSub}` },
+        });
+      }
+      if (url.endsWith(`/users/${kcSub}/execute-actions-email`) && init?.method === "PUT") {
+        return new Response("SMTP error", { status: 500 });
+      }
+      return new Response("Not Found", { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const app = await buildTestApp();
+      const res = await app.inject({
+        method: "POST",
+        url: "/users",
+        headers: { authorization: "Bearer token" },
+        payload: {
+          name: "Falha Convite",
+          email: "falha.convite@org1.test",
+          role: "DRIVER",
+        },
+      });
+      assert.equal(res.statusCode, 201);
+      const body = res.json();
+      assert.equal(body.inviteSent, false);
+      assert.ok(body.inviteError);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("POST /users/:id/resend-invite resends invite for same org and returns 404 for other org", async () => {
+    env.KEYCLOAK_ADMIN_URL = "http://kc.local";
+    env.KEYCLOAK_ADMIN_REALM = "viagem";
+    env.KEYCLOAK_ADMIN_CLIENT_ID = "admin-cli";
+    env.KEYCLOAK_ADMIN_CLIENT_SECRET = "secret";
+
+    const originalFetch = globalThis.fetch;
+    let resendCount = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/protocol/openid-connect/token")) {
+        return new Response(JSON.stringify({ access_token: "adm-tok" }), { status: 200 });
+      }
+      if (url.includes("/users/kc-driver-1/execute-actions-email") && init?.method === "PUT") {
+        resendCount += 1;
+        return new Response(null, { status: 204 });
+      }
+      return new Response("Not Found", { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const app = await buildTestApp();
+      const okRes = await app.inject({
+        method: "POST",
+        url: "/users/u-driver-1/resend-invite",
+        headers: { authorization: "Bearer token" },
+      });
+      assert.equal(okRes.statusCode, 200);
+      assert.equal(okRes.json().inviteSent, true);
+      assert.equal(resendCount, 1);
+
+      const crossOrgRes = await app.inject({
+        method: "POST",
+        url: "/users/u-other-org/resend-invite",
+        headers: { authorization: "Bearer token" },
+      });
+      assert.equal(crossOrgRes.statusCode, 404);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

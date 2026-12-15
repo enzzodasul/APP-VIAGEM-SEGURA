@@ -5,13 +5,19 @@ import {
   createKeycloakUser,
   deleteKeycloakUser,
   KeycloakAdminError,
+  sendKeycloakUpdatePasswordEmail,
   updateKeycloakUser,
 } from "./keycloakAdmin.service.js";
 
 const createUserSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(255),
-  password: z.string().min(8).max(128),
+  password: z
+    .string()
+    .min(8)
+    .max(128)
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
   role: z.nativeEnum(MembershipRole),
 });
 
@@ -124,8 +130,9 @@ export const usersRoutes: FastifyPluginAsync = async (fastify) => {
         throw err;
       }
 
+      let created;
       try {
-        const created = await fastify.prisma.$transaction(async (tx) => {
+        created = await fastify.prisma.$transaction(async (tx) => {
           const user = await tx.user.create({
             data: {
               email: normalizedEmail,
@@ -153,19 +160,67 @@ export const usersRoutes: FastifyPluginAsync = async (fastify) => {
           }
           return user;
         });
-
-        return reply.code(201).send({
-          user: {
-            id: created.id,
-            email: created.email,
-            name: created.fullName ?? created.email,
-            isActive: created.isActive,
-            role: parsed.data.role,
-            membershipStatus: MembershipStatus.ACTIVE,
-          },
-        });
       } catch (err) {
         await deleteKeycloakUser(oidcSubject);
+        throw err;
+      }
+
+      let inviteSent = false;
+      let inviteError: string | undefined;
+      if (!parsed.data.password) {
+        try {
+          await sendKeycloakUpdatePasswordEmail(oidcSubject);
+          inviteSent = true;
+        } catch (err) {
+          request.log.error(
+            { err, userId: created.id, oidcSubject },
+            "Falha ao enviar convite de definição de senha após criação do usuário",
+          );
+          inviteError =
+            err instanceof Error
+              ? err.message
+              : "Falha ao enviar convite de definição de senha.";
+        }
+      }
+
+      return reply.code(201).send({
+        user: {
+          id: created.id,
+          email: created.email,
+          name: created.fullName ?? created.email,
+          isActive: created.isActive,
+          role: parsed.data.role,
+          membershipStatus: MembershipStatus.ACTIVE,
+        },
+        inviteSent,
+        ...(inviteError ? { inviteError } : {}),
+      });
+    },
+  );
+
+  fastify.post<{ Params: { id: string } }>(
+    "/:id/resend-invite",
+    { config: { access: { resource: "users", action: "update" } } },
+    async (request, reply) => {
+      const org = request.org;
+      if (!org) {
+        return reply.code(401).send({ error: "UNAUTHORIZED", message: "Missing auth or org context" });
+      }
+      const membership = await fastify.prisma.membership.findUnique({
+        where: { userId_organizationId: { userId: request.params.id, organizationId: org.id } },
+        include: { user: true },
+      });
+      if (!membership) {
+        return reply.code(404).send({ error: "NOT_FOUND", message: "Usuário não encontrado nesta organização." });
+      }
+
+      try {
+        await sendKeycloakUpdatePasswordEmail(membership.user.oidcSubject);
+        return reply.send({ inviteSent: true });
+      } catch (err) {
+        if (err instanceof KeycloakAdminError) {
+          return reply.code(err.statusCode).send({ error: err.code, message: err.message });
+        }
         throw err;
       }
     },
