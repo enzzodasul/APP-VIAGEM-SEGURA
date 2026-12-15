@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AuthMeResponse } from "@viagem-segura/api-client";
 import type { MembershipRole } from "@viagem-segura/types";
+import { buildSsoLogoutUrl, resolveAllowedPostLogoutRedirectUri, revokeRefreshToken } from "@viagem-segura/auth";
 import { apiClient, setApiToken, setUnauthorizedHandler } from "../services/api";
 
 interface AuthState {
@@ -8,7 +9,7 @@ interface AuthState {
   loading: boolean;
   error: string | null;
   loginWithToken: (token: string) => Promise<boolean>;
-  loginWithOidcTokens: (accessToken: string, refreshToken?: string, expiresIn?: number) => Promise<boolean>;
+  loginWithOidcTokens: (accessToken: string, refreshToken?: string, expiresIn?: number, idToken?: string) => Promise<boolean>;
   logout: () => void;
   hasRole: (allowed: MembershipRole[] | "PUBLIC") => boolean;
 }
@@ -20,6 +21,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const refreshTokenRef = useRef<string | null>(null);
+  const idTokenRef = useRef<string | null>(null);
   const refreshTimerRef = useRef<number | null>(null);
 
   const clearRefreshTimer = useCallback(() => {
@@ -29,12 +31,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    const rt = refreshTokenRef.current;
+    const idToken = idTokenRef.current;
     clearRefreshTimer();
     refreshTokenRef.current = null;
+    idTokenRef.current = null;
     setApiToken(null);
     setSession(null);
-    setError(null);
+    if (typeof window !== "undefined") {
+      sessionStorage.removeItem("vg_token");
+      localStorage.removeItem("vg_token");
+    }
+
+    let remoteFailed = false;
+    const rawTokenUrl = (import.meta.env.VITE_OIDC_TOKEN_URL ?? "/oidc/token").trim();
+    const clientId = (import.meta.env.VITE_OIDC_CLIENT_ID ?? "").trim();
+    if (rt && rawTokenUrl && clientId) {
+      const revoked = await revokeRefreshToken({
+        revocationEndpoint: rawTokenUrl.replace(/\/token\/?$/, "/revoke"),
+        clientId,
+        refreshToken: rt,
+      });
+      if (!revoked) remoteFailed = true;
+    }
+
+    const endSessionEndpoint = (import.meta.env.VITE_OIDC_END_SESSION_URL ?? "").trim();
+    if (endSessionEndpoint && typeof window !== "undefined") {
+      try {
+        const postLogoutRedirectUri = resolveAllowedPostLogoutRedirectUri(
+          import.meta.env.VITE_OIDC_POST_LOGOUT_REDIRECT_URI,
+          window.location.origin,
+        );
+        const ssoUrl = buildSsoLogoutUrl({
+          endSessionEndpoint,
+          postLogoutRedirectUri,
+          idTokenHint: idToken ?? undefined,
+        });
+        window.location.assign(ssoUrl);
+      } catch {
+        remoteFailed = true;
+      }
+    }
+
+    setError(
+      remoteFailed
+        ? "Sessão local encerrada. Não foi possível confirmar o encerramento remoto."
+        : null,
+    );
   }, [clearRefreshTimer]);
 
   const scheduleRefresh = useCallback(
@@ -66,9 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             throw new Error("Falha ao renovar token OIDC.");
           }
           setApiToken(data.access_token);
-          if (data.refresh_token) {
-            scheduleRefresh(data.refresh_token, data.expires_in ?? 300);
-          }
+          scheduleRefresh(data.refresh_token ?? currentRefresh, data.expires_in ?? 300);
         } catch {
           logout();
           setError("Sessão expirada. Faça login novamente.");
@@ -92,7 +134,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clearRefreshTimer]);
 
   const loginWithOidcTokens = useCallback(
-    async (accessToken: string, refreshToken?: string, expiresIn?: number): Promise<boolean> => {
+    async (accessToken: string, refreshToken?: string, expiresIn?: number, idToken?: string): Promise<boolean> => {
       const trimmed = accessToken.trim();
       if (!trimmed) {
         setError("Informe um token OIDC Bearer válido.");
@@ -104,6 +146,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const me = await apiClient.getMe();
         setSession(me);
+        if (idToken) {
+          idTokenRef.current = idToken;
+        }
         if (refreshToken) {
           scheduleRefresh(refreshToken, expiresIn ?? 300);
         }
@@ -111,6 +156,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch (err) {
         clearRefreshTimer();
         refreshTokenRef.current = null;
+        idTokenRef.current = null;
         setApiToken(null);
         setSession(null);
         setError(err instanceof Error ? err.message : "Falha ao validar sessão na API.");

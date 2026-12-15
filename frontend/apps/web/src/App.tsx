@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { AppLayout } from "./layouts/AppLayout";
 import { LoginPage } from "./pages/LoginPage";
 import { PortalPage } from "./pages/PortalPage";
+import { UsersPage } from "./pages/UsersPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DeliveriesPage } from "./pages/DeliveriesPage";
 import { DeliveryDetailPage } from "./pages/DeliveryDetailPage";
@@ -13,7 +14,7 @@ import { ModulePlaceholderPage } from "./pages/ModulePlaceholderPage";
 import { ErrorState } from "./components/ui";
 import { MembershipRole as Role } from "@viagem-segura/types";
 
-function ProtectedRoute({
+export function ProtectedRoute({
   allowedRoles,
   children,
 }: {
@@ -118,6 +119,14 @@ export function App() {
               element={
                 <ProtectedRoute allowedRoles={ADMIN_ROLES}>
                   <ModulePlaceholderPage title="Configurações da Organização" backendDependency="GET/PATCH /organization/settings" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/users"
+              element={
+                <ProtectedRoute allowedRoles={ADMIN_ROLES}>
+                  <UsersPage />
                 </ProtectedRoute>
               }
             />

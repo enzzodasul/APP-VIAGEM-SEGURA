@@ -1,4 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+    buildPkceAuthorizeUrl,
+    buildSsoLogoutUrl,
+    exchangePkceCodeForTokens,
+    resolveAllowedPostLogoutRedirectUri,
+    revokeRefreshToken,
+    savePkceTransaction,
+    verifyIdTokenWithJwks
+} from '@viagem-segura/auth'
 import { PublicRegisterForm } from './PublicRegisterForm'
 import { io, type Socket } from 'socket.io-client'
 import { createApiClient, type DeliveryRecord } from '@viagem-segura/api-client'
@@ -48,6 +57,50 @@ export function DriverApp() {
     const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([])
     const [selected, setSelected] = useState<DeliveryRecord | null>(null)
     const [loading, setLoading] = useState(false)
+    const [me, setMe] = useState<{ user: { name?: string | null; email?: string | null; sub: string }; org: { id: string; role: string } } | null>(null)
+
+    useEffect(() => {
+        if (typeof window === 'undefined') return
+        const params = new URLSearchParams(window.location.search)
+        const code = params.get('code')
+        const returnedState = params.get('state')
+        if (!code || !returnedState) return
+
+        const tokenEndpoint = (import.meta.env.VITE_OIDC_TOKEN_URL ?? '/oidc/token').trim()
+        const clientId = (import.meta.env.VITE_OIDC_CLIENT_ID ?? '').trim()
+        if (!tokenEndpoint || !clientId) {
+            setError('Configuração OIDC incompleta para concluir o login.')
+            return
+        }
+        setLoading(true)
+        exchangePkceCodeForTokens({
+            tokenEndpoint,
+            clientId,
+            redirectUri: `${window.location.origin}/`,
+            code,
+            returnedState
+        })
+            .then(async (tokens) => {
+                window.history.replaceState({}, document.title, window.location.pathname)
+                const jwksUri = (import.meta.env.VITE_OIDC_JWKS_URI ?? '').trim()
+                const issuer = (import.meta.env.VITE_OIDC_ISSUER_URL ?? '').trim()
+                if (!tokens.id_token || !jwksUri || !issuer) {
+                    throw new Error('Configuração OIDC ou ID Token ausente para validação.')
+                }
+                await verifyIdTokenWithJwks({
+                    idToken: tokens.id_token,
+                    jwksUri,
+                    issuer,
+                    audience: clientId,
+                    expectedNonce: tokens.expectedNonce
+                })
+                await completeLogin(tokens.access_token, tokens.refresh_token, tokens.expires_in, tokens.id_token)
+            })
+            .catch((err) => {
+                setError(err instanceof Error ? err.message : 'Falha no callback PKCE.')
+            })
+            .finally(() => setLoading(false))
+    }, [])
     const [error, setError] = useState<string | null>(null)
     const [gpsStatus, setGpsStatus] = useState<string>('Aguardando envio manual')
     const [lastCoords, setLastCoords] = useState<{ lat: number; lng: number; at: string } | null>(null)
@@ -57,6 +110,7 @@ export function DriverApp() {
     const watchIdRef = useRef<number | null>(null)
     const inFlightLocationRef = useRef(false)
     const refreshTokenRef = useRef<string | null>(null)
+    const idTokenRef = useRef<string | null>(null)
     const refreshTimerRef = useRef<number | null>(null)
 
     function clearRefreshTimer() {
@@ -94,9 +148,7 @@ export function DriverApp() {
                     throw new Error('Falha ao renovar token OIDC.')
                 }
                 setDriverToken(data.access_token)
-                if (data.refresh_token) {
-                    scheduleRefresh(data.refresh_token, data.expires_in ?? 300)
-                }
+                scheduleRefresh(data.refresh_token ?? currentRefresh, data.expires_in ?? 300)
             } catch {
                 clearRefreshTimer()
                 refreshTokenRef.current = null
@@ -209,9 +261,13 @@ export function DriverApp() {
         }
     }, [authenticated, selected?.id])
 
-    async function completeLogin(accessToken: string, refreshToken?: string, expiresIn?: number) {
+    async function completeLogin(accessToken: string, refreshToken?: string, expiresIn?: number, idToken?: string) {
         setDriverToken(accessToken.trim())
-        await api.getMe()
+        if (idToken) {
+            idTokenRef.current = idToken
+        }
+        const meData = await api.getMe()
+        setMe(meData)
         const [res, active] = await Promise.all([
             api.listDeliveries({ limit: 20 }),
             loadActiveDelivery()
@@ -230,10 +286,24 @@ export function DriverApp() {
         setError(null)
         try {
             if (mode === 'credentials') {
-                const tokenEndpoint = import.meta.env.VITE_OIDC_TOKEN_URL ?? '/oidc/token'
+                const tokenEndpoint = (import.meta.env.VITE_OIDC_TOKEN_URL ?? '/oidc/token').trim()
+                const clientId = (import.meta.env.VITE_OIDC_CLIENT_ID ?? '').trim()
+                if (!clientId) {
+                    throw new Error('Client ID de autenticação não configurado.')
+                }
+                if (!tokenEndpoint) {
+                    throw new Error('Serviço de autenticação não configurado.')
+                }
+                if (/^https?:\/\//i.test(tokenEndpoint)) {
+                    try {
+                        new URL(tokenEndpoint)
+                    } catch {
+                        throw new Error('Configuração de autenticação inválida.')
+                    }
+                }
                 const body = new URLSearchParams({
                     grant_type: 'password',
-                    client_id: import.meta.env.VITE_OIDC_CLIENT_ID ?? 'viagem-rastreada-web',
+                    client_id: clientId,
                     username: email.trim(),
                     password
                 })
@@ -242,17 +312,25 @@ export function DriverApp() {
                     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                     body: body.toString()
                 })
-                const data = (await res.json()) as {
+                const rawText = await res.text()
+                let data: {
                     access_token?: string
                     refresh_token?: string
                     expires_in?: number
+                    error?: string
                     error_description?: string
+                } = {}
+                try {
+                    data = rawText ? JSON.parse(rawText) : {}
+                } catch {
+                    throw new Error('Serviço de autenticação indisponível no momento.')
                 }
                 if (!res.ok || typeof data.access_token !== 'string') {
-                    throw new Error(
-                        data.error_description ??
-                            'Credenciais inválidas ou provedor OIDC indisponível.'
-                    )
+                    const desc = data.error_description ?? ''
+                    if (desc.toLowerCase().includes('invalid user credentials') || data.error === 'invalid_grant') {
+                        throw new Error('E-mail ou senha incorretos.')
+                    }
+                    throw new Error(desc || 'Não foi possível entrar. Tente novamente.')
                 }
                 await completeLogin(data.access_token, data.refresh_token, data.expires_in)
             } else {
@@ -533,6 +611,35 @@ export function DriverApp() {
                     >
                         {loading ? 'Validando...' : 'Entrar'}
                     </button>
+                    <button
+                        type="button"
+                        onClick={async () => {
+                            const tokenEndpoint = (import.meta.env.VITE_OIDC_TOKEN_URL ?? '/oidc/token').trim()
+                            const clientId = (import.meta.env.VITE_OIDC_CLIENT_ID ?? '').trim()
+                            if (!tokenEndpoint || !clientId) {
+                                setError('Configuração OIDC obrigatória ausente para login SSO.')
+                                return
+                            }
+                            const tx = await buildPkceAuthorizeUrl({
+                                authorizeEndpoint: tokenEndpoint.replace(/\/token\/?$/, '/auth'),
+                                clientId,
+                                redirectUri: `${window.location.origin}/`
+                            })
+                            savePkceTransaction({ state: tx.state, nonce: tx.nonce, codeVerifier: tx.codeVerifier })
+                            window.location.assign(tx.url)
+                        }}
+                        style={{
+                            padding: 10,
+                            borderRadius: 6,
+                            background: '#0f172a',
+                            color: '#fff',
+                            border: 'none',
+                            fontWeight: 600,
+                            cursor: 'pointer'
+                        }}
+                    >
+                        Entrar com SSO (PKCE)
+                    </button>
                 </form>
                 <div style={{ marginTop: 14, borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>
                     <details>
@@ -569,7 +676,14 @@ export function DriverApp() {
                     alignItems: 'center'
                 }}
             >
-                <strong style={{ fontSize: 15 }}>Viagem Rastreada Entregador</strong>
+                <div>
+                    <strong style={{ fontSize: 15, display: 'block' }}>Viagem Rastreada Entregador</strong>
+                    {me && (
+                        <span style={{ fontSize: 11, color: '#94a3b8' }}>
+                            {me.user.name ?? me.user.email ?? me.user.sub} · {me.org.role}
+                        </span>
+                    )}
+                </div>
                 <div style={{ display: 'flex', gap: 8 }}>
                     <button
                         type="button"
@@ -633,9 +747,57 @@ export function DriverApp() {
                     </button>
                     <button
                         type="button"
-                        onClick={() => {
-                            driverToken = null
+                        onClick={async () => {
+                            const rt = refreshTokenRef.current
+                            const idToken = idTokenRef.current
+                            clearRefreshTimer()
+                            refreshTokenRef.current = null
+                            idTokenRef.current = null
+                            setDriverToken(null)
+                            if (typeof window !== 'undefined') {
+                                sessionStorage.removeItem('vg_token')
+                                localStorage.removeItem('vg_token')
+                                sessionStorage.removeItem('driver_token')
+                                localStorage.removeItem('driver_token')
+                            }
+                            setMe(null)
                             setAuthenticated(false)
+
+                            let remoteFailed = false
+                            const rawTokenUrl = (import.meta.env.VITE_OIDC_TOKEN_URL ?? '/oidc/token').trim()
+                            const clientId = (import.meta.env.VITE_OIDC_CLIENT_ID ?? '').trim()
+                            if (rt && rawTokenUrl && clientId) {
+                                const revoked = await revokeRefreshToken({
+                                    revocationEndpoint: rawTokenUrl.replace(/\/token\/?$/, '/revoke'),
+                                    clientId,
+                                    refreshToken: rt
+                                })
+                                if (!revoked) remoteFailed = true
+                            }
+
+                            const endSessionEndpoint = (import.meta.env.VITE_OIDC_END_SESSION_URL ?? '').trim()
+                            if (endSessionEndpoint && typeof window !== 'undefined') {
+                                try {
+                                    const postLogoutRedirectUri = resolveAllowedPostLogoutRedirectUri(
+                                        import.meta.env.VITE_OIDC_POST_LOGOUT_REDIRECT_URI,
+                                        window.location.origin
+                                    )
+                                    const ssoUrl = buildSsoLogoutUrl({
+                                        endSessionEndpoint,
+                                        postLogoutRedirectUri,
+                                        idTokenHint: idToken ?? undefined
+                                    })
+                                    window.location.assign(ssoUrl)
+                                } catch {
+                                    remoteFailed = true
+                                }
+                            }
+
+                            setError(
+                                remoteFailed
+                                    ? 'Sessão local encerrada. Não foi possível confirmar o encerramento remoto.'
+                                    : 'Sessão encerrada com sucesso.'
+                            )
                         }}
                         style={{
                             background: 'transparent',
