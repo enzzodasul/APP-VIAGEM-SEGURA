@@ -29,11 +29,12 @@ const registerBodySchema = z
     path: ["confirmPassword"],
   });
 
-const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const RATE_LIMIT_WINDOW_SEC = 15 * 60;
+const RATE_LIMIT_WINDOW_MS = RATE_LIMIT_WINDOW_SEC * 1000;
 const RATE_LIMIT_MAX = 15;
 const ipHits = new Map<string, { count: number; resetAt: number }>();
 
-function checkRateLimit(ip: string): boolean {
+function checkMemoryRateLimit(ip: string): boolean {
   const now = Date.now();
   const entry = ipHits.get(ip);
   if (!entry || now > entry.resetAt) {
@@ -47,6 +48,24 @@ function checkRateLimit(ip: string): boolean {
   return true;
 }
 
+async function checkRateLimit(fastify: any, ip: string): Promise<"ok" | "limited" | "unavailable"> {
+  const redis = fastify.redis;
+  if (!redis) {
+    return checkMemoryRateLimit(ip) ? "ok" : "limited";
+  }
+  try {
+    const key = `ratelimit:public_register:${ip}`;
+    const count = await redis.incr(key);
+    if (count === 1) {
+      await redis.expire(key, RATE_LIMIT_WINDOW_SEC);
+    }
+    return count <= RATE_LIMIT_MAX ? "ok" : "limited";
+  } catch (err) {
+    fastify.log.error({ err, ip }, "Redis rate limit check failed for public register");
+    return "unavailable";
+  }
+}
+
 export const publicRegisterRoutes: FastifyPluginAsync = async (fastify) => {
   async function handleRegister(
     role: typeof MembershipRole.DRIVER | typeof MembershipRole.CUSTOMER,
@@ -54,10 +73,17 @@ export const publicRegisterRoutes: FastifyPluginAsync = async (fastify) => {
     reply: any,
   ) {
     const ip = request.ip ?? "unknown";
-    if (!checkRateLimit(ip)) {
+    const rl = await checkRateLimit(fastify, ip);
+    if (rl === "limited") {
       return reply.code(429).send({
         error: "TOO_MANY_REQUESTS",
         message: "Muitas tentativas de cadastro. Aguarde alguns minutos.",
+      });
+    }
+    if (rl === "unavailable") {
+      return reply.code(503).send({
+        error: "RATE_LIMIT_UNAVAILABLE",
+        message: "Serviço de proteção temporariamente indisponível. Tente novamente em instantes.",
       });
     }
 
@@ -79,12 +105,12 @@ export const publicRegisterRoutes: FastifyPluginAsync = async (fastify) => {
 
     const org = await fastify.prisma.organization.findUnique({
       where: { id: orgId },
-      select: { id: true },
+      select: { id: true, isActive: true },
     });
-    if (!org) {
+    if (!org || !org.isActive) {
       return reply.code(503).send({
         error: "PUBLIC_SIGNUP_ORG_NOT_FOUND",
-        message: "Organização de cadastro público não encontrada.",
+        message: "Organização de cadastro público não encontrada ou inativa.",
       });
     }
 

@@ -24,6 +24,7 @@ describe("Public registration routes – DRIVER and CUSTOMER", () => {
   let driverProfilesDb: string[];
   let customerProfilesDb: string[];
   let orgExists = true;
+  let orgIsActive = true;
   let failNextTransaction = false;
 
   beforeEach(() => {
@@ -40,6 +41,7 @@ describe("Public registration routes – DRIVER and CUSTOMER", () => {
     driverProfilesDb = [];
     customerProfilesDb = [];
     orgExists = true;
+    orgIsActive = true;
     failNextTransaction = false;
 
     env.PUBLIC_SIGNUP_ORG_ID = VALID_ORG_ID;
@@ -49,12 +51,12 @@ describe("Public registration routes – DRIVER and CUSTOMER", () => {
     env.KEYCLOAK_ADMIN_CLIENT_SECRET = "secret";
   });
 
-  async function buildTestApp() {
+  async function buildTestApp(redisMock?: any) {
     const app = Fastify();
     const prismaMock: any = {
       organization: {
         findUnique: async ({ where }: any) =>
-          orgExists && where.id === VALID_ORG_ID ? { id: VALID_ORG_ID } : null,
+          orgExists && where.id === VALID_ORG_ID ? { id: VALID_ORG_ID, isActive: orgIsActive } : null,
       },
       user: {
         findUnique: async ({ where }: any) =>
@@ -92,6 +94,9 @@ describe("Public registration routes – DRIVER and CUSTOMER", () => {
     };
 
     app.decorate("prisma", prismaMock);
+    if (redisMock !== undefined) {
+      app.decorate("redis", redisMock);
+    }
     await app.register(authPlugin);
     await app.register(publicRegisterRoutes, { prefix: "/public" });
     return app;
@@ -282,5 +287,82 @@ describe("Public registration routes – DRIVER and CUSTOMER", () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it("POST /public/register/driver returns 503 when organization is inactive", async () => {
+    orgIsActive = false;
+    const app = await buildTestApp();
+    const res = await app.inject({
+      method: "POST",
+      url: "/public/register/driver",
+      payload: {
+        name: "Teste Inativo",
+        email: "inativo@org.test",
+        password: "Password123!",
+        confirmPassword: "Password123!",
+      },
+    });
+    assert.equal(res.statusCode, 503);
+  });
+
+  it("Redis rate limit is shared across simulated instances and fails closed on Redis error", async () => {
+    const store = new Map<string, number>();
+    const sharedRedis = {
+      incr: async (key: string) => {
+        const next = (store.get(key) ?? 0) + 1;
+        store.set(key, next);
+        return next;
+      },
+      expire: async () => 1,
+    };
+
+    const app1 = await buildTestApp(sharedRedis);
+    const app2 = await buildTestApp(sharedRedis);
+
+    for (let i = 0; i < 15; i += 1) {
+      const targetApp = i % 2 === 0 ? app1 : app2;
+      const res = await targetApp.inject({
+        method: "POST",
+        url: "/public/register/driver",
+        payload: {
+          name: "Teste",
+          email: "existente@org.test",
+          password: "Password123!",
+          confirmPassword: "Password123!",
+        },
+      });
+      assert.equal(res.statusCode, 409);
+    }
+
+    const blockedRes = await app2.inject({
+      method: "POST",
+      url: "/public/register/customer",
+      payload: {
+        name: "Teste",
+        email: "existente@org.test",
+        password: "Password123!",
+        confirmPassword: "Password123!",
+      },
+    });
+    assert.equal(blockedRes.statusCode, 429);
+
+    const brokenRedis = {
+      incr: async () => {
+        throw new Error("Redis connection lost");
+      },
+      expire: async () => 1,
+    };
+    const appBroken = await buildTestApp(brokenRedis);
+    const unavailableRes = await appBroken.inject({
+      method: "POST",
+      url: "/public/register/driver",
+      payload: {
+        name: "Teste",
+        email: "existente@org.test",
+        password: "Password123!",
+        confirmPassword: "Password123!",
+      },
+    });
+    assert.equal(unavailableRes.statusCode, 503);
   });
 });
