@@ -22,6 +22,10 @@ const envSchema = z.object({
   OIDC_ISSUER_URL: z.string().url().optional(),
   OIDC_JWKS_URI: z.string().url().optional(),
   OIDC_AUDIENCE: z.string().optional(),
+  KEYCLOAK_ADMIN_URL: z.string().url().optional(),
+  KEYCLOAK_ADMIN_REALM: z.string().optional(),
+  KEYCLOAK_ADMIN_CLIENT_ID: z.string().optional(),
+  KEYCLOAK_ADMIN_CLIENT_SECRET: z.string().optional(),
   SESSION_SECRET: z.string().min(16).default("dev_secret_key_minimum_length_32_chars"),
 });
 
