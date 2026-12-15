@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { PublicRegisterForm } from './PublicRegisterForm'
 import { io, type Socket } from 'socket.io-client'
 import { createApiClient, type DeliveryRecord } from '@viagem-segura/api-client'
 import { DeliveryStatus } from '@viagem-segura/types'
@@ -533,6 +534,16 @@ export function DriverApp() {
                         {loading ? 'Validando...' : 'Entrar'}
                     </button>
                 </form>
+                <div style={{ marginTop: 14, borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>
+                    <details>
+                        <summary style={{ cursor: 'pointer', color: '#0284c7', fontSize: 13, fontWeight: 600 }}>
+                            Não tem conta? Cadastre-se como Motorista
+                        </summary>
+                        <div style={{ marginTop: 10 }}>
+                            <PublicRegisterForm onSuccess={() => {}} />
+                        </div>
+                    </details>
+                </div>
             </div>
         )
     }

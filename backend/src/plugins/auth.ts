@@ -21,7 +21,7 @@ const authPluginAsync: FastifyPluginAsync = async (fastify) => {
 
   fastify.addHook("onRequest", async (request: FastifyRequest, reply) => {
     // Public routes bypass auth
-    const publicPrefixes = ["/health"];
+    const publicPrefixes = ["/health", "/public/"];
     if (publicPrefixes.some((p) => request.raw.url?.startsWith(p))) {
       return;
     }
