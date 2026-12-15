@@ -6,6 +6,7 @@ import { authPlugin } from "../src/plugins/auth.js";
 import { orgContextPlugin } from "../src/plugins/orgContext.js";
 import { aclPlugin } from "../src/plugins/acl.js";
 import { usersRoutes } from "../src/modules/users/users.routes.js";
+import { env } from "../src/config/env.js";
 
 describe("Users routes – RBAC, multi-tenant isolation & Keycloak compensation", () => {
   let usersDb: Array<{
@@ -158,7 +159,12 @@ describe("Users routes – RBAC, multi-tenant isolation & Keycloak compensation"
       },
       driverProfile: { create: async ({ data }: any) => data },
       customerProfile: { create: async ({ data }: any) => data },
-      $transaction: async (fn: any) => fn(prismaMock),
+      $transaction: async (fn: any) => {
+        if ((app as any)._failNextTransaction) {
+          throw new Error("Simulated PostgreSQL transaction failure");
+        }
+        return fn(prismaMock);
+      },
     };
 
     app.decorate("prisma", prismaMock);
@@ -235,5 +241,191 @@ describe("Users routes – RBAC, multi-tenant isolation & Keycloak compensation"
       },
     });
     assert.equal(res.statusCode, 409);
+  });
+
+  it("POST /users persists Keycloak sub as oidcSubject and creates Membership + profile", async () => {
+    env.KEYCLOAK_ADMIN_URL = "http://kc.local";
+    env.KEYCLOAK_ADMIN_REALM = "viagem";
+    env.KEYCLOAK_ADMIN_CLIENT_ID = "admin-cli";
+    env.KEYCLOAK_ADMIN_CLIENT_SECRET = "secret";
+
+    const originalFetch = globalThis.fetch;
+    const kcSub = "kc-real-sub-999";
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/protocol/openid-connect/token")) {
+        return new Response(JSON.stringify({ access_token: "adm-tok" }), { status: 200 });
+      }
+      if (url.endsWith("/users") && init?.method === "POST") {
+        return new Response(null, {
+          status: 201,
+          headers: { location: `http://kc.local/admin/realms/viagem/users/${kcSub}` },
+        });
+      }
+      return new Response("Not Found", { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const app = await buildTestApp();
+      const res = await app.inject({
+        method: "POST",
+        url: "/users",
+        headers: { authorization: "Bearer token" },
+        payload: {
+          name: "Novo Motorista",
+          email: "novo@org1.test",
+          password: "Password123!",
+          role: "DRIVER",
+        },
+      });
+      assert.equal(res.statusCode, 201);
+      const createdUser = usersDb.find((u) => u.email === "novo@org1.test");
+      assert.ok(createdUser);
+      assert.equal(createdUser.oidcSubject, kcSub);
+      assert.notEqual(createdUser.id, kcSub);
+      const createdMembership = membershipsDb.find((m) => m.userId === createdUser.id);
+      assert.ok(createdMembership);
+      assert.equal(createdMembership.role, MembershipRole.DRIVER);
+      assert.equal(createdMembership.status, MembershipStatus.ACTIVE);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("POST /users calls deleteKeycloakUser when PostgreSQL transaction fails", async () => {
+    env.KEYCLOAK_ADMIN_URL = "http://kc.local";
+    env.KEYCLOAK_ADMIN_REALM = "viagem";
+    env.KEYCLOAK_ADMIN_CLIENT_ID = "admin-cli";
+    env.KEYCLOAK_ADMIN_CLIENT_SECRET = "secret";
+
+    const originalFetch = globalThis.fetch;
+    const kcSub = "kc-rollback-sub-123";
+    const deletedUrls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/protocol/openid-connect/token")) {
+        return new Response(JSON.stringify({ access_token: "adm-tok" }), { status: 200 });
+      }
+      if (url.endsWith("/users") && init?.method === "POST") {
+        return new Response(null, {
+          status: 201,
+          headers: { location: `http://kc.local/admin/realms/viagem/users/${kcSub}` },
+        });
+      }
+      if (url.endsWith(`/users/${kcSub}`) && init?.method === "DELETE") {
+        deletedUrls.push(url);
+        return new Response(null, { status: 204 });
+      }
+      return new Response("Not Found", { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const app = await buildTestApp();
+      (app as any)._failNextTransaction = true;
+      const res = await app.inject({
+        method: "POST",
+        url: "/users",
+        headers: { authorization: "Bearer token" },
+        payload: {
+          name: "Falha DB",
+          email: "falhadb@org1.test",
+          password: "Password123!",
+          role: "DRIVER",
+        },
+      });
+      assert.equal(res.statusCode, 500);
+      assert.equal(deletedUrls.length, 1);
+      assert.ok(deletedUrls[0].endsWith(`/users/${kcSub}`));
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("PATCH /users/:id restores previous Keycloak state when PostgreSQL transaction fails", async () => {
+    env.KEYCLOAK_ADMIN_URL = "http://kc.local";
+    env.KEYCLOAK_ADMIN_REALM = "viagem";
+    env.KEYCLOAK_ADMIN_CLIENT_ID = "admin-cli";
+    env.KEYCLOAK_ADMIN_CLIENT_SECRET = "secret";
+
+    const originalFetch = globalThis.fetch;
+    const putPayloads: any[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/protocol/openid-connect/token")) {
+        return new Response(JSON.stringify({ access_token: "adm-tok" }), { status: 200 });
+      }
+      if (url.includes("/users/kc-driver-1") && init?.method === "PUT") {
+        putPayloads.push(JSON.parse(String(init.body)));
+        return new Response(null, { status: 204 });
+      }
+      return new Response("Not Found", { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const app = await buildTestApp();
+      (app as any)._failNextTransaction = true;
+      const res = await app.inject({
+        method: "PATCH",
+        url: "/users/u-driver-1",
+        headers: { authorization: "Bearer token" },
+        payload: { name: "Nome Alterado", isActive: false },
+      });
+      assert.equal(res.statusCode, 500);
+      assert.equal(putPayloads.length, 2);
+      assert.equal(putPayloads[0].enabled, false);
+      assert.equal(putPayloads[1].firstName, "Driver");
+      assert.equal(putPayloads[1].enabled, true);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("PATCH /users/:id logs error and returns 500 if Keycloak compensation also fails", async () => {
+    env.KEYCLOAK_ADMIN_URL = "http://kc.local";
+    env.KEYCLOAK_ADMIN_REALM = "viagem";
+    env.KEYCLOAK_ADMIN_CLIENT_ID = "admin-cli";
+    env.KEYCLOAK_ADMIN_CLIENT_SECRET = "secret";
+
+    const originalFetch = globalThis.fetch;
+    let putCount = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/protocol/openid-connect/token")) {
+        return new Response(JSON.stringify({ access_token: "adm-tok" }), { status: 200 });
+      }
+      if (url.includes("/users/kc-driver-1") && init?.method === "PUT") {
+        putCount += 1;
+        if (putCount === 1) {
+          return new Response(null, { status: 204 });
+        }
+        return new Response("Keycloak compensation error", { status: 500 });
+      }
+      return new Response("Not Found", { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const app = await buildTestApp();
+      (app as any)._failNextTransaction = true;
+      const loggedErrors: any[] = [];
+      app.addHook("onRequest", async (req) => {
+        const origErr = req.log.error.bind(req.log);
+        req.log.error = ((...args: any[]) => {
+          loggedErrors.push(args);
+          return origErr(...args);
+        }) as any;
+      });
+
+      const res = await app.inject({
+        method: "PATCH",
+        url: "/users/u-driver-1",
+        headers: { authorization: "Bearer token" },
+        payload: { name: "Nome Alterado", isActive: false },
+      });
+      assert.equal(res.statusCode, 500);
+      assert.equal(putCount, 2);
+      assert.ok(loggedErrors.length >= 1);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
