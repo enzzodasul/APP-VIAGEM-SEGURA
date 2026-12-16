@@ -40,7 +40,7 @@ export function CustomerApp() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [tokenInput, setTokenInput] = useState("");
-  const [authenticated, setAuthenticated] = useState(Boolean(customerToken));
+  const [authenticated, setAuthenticated] = useState(false);
   const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([]);
   const [tracking, setTracking] = useState<DeliveryTrackingResponse | null>(null);
   const [socketStatus, setSocketStatus] = useState<string>("Desconectado");
@@ -73,8 +73,8 @@ export function CustomerApp() {
         window.history.replaceState({}, document.title, window.location.pathname);
         const jwksUri = (import.meta.env.VITE_OIDC_JWKS_URI ?? "").trim();
         const issuer = (import.meta.env.VITE_OIDC_ISSUER_URL ?? "").trim();
-        if (!tokens.id_token || !jwksUri || !issuer) {
-          throw new Error("Configuração OIDC ou ID Token ausente para validação.");
+        if (!tokens.id_token || !tokens.expectedNonce || !jwksUri || !issuer) {
+          throw new Error("Configuração OIDC, nonce ou ID Token ausente para validação.");
         }
         await verifyIdTokenWithJwks({
           idToken: tokens.id_token,
@@ -210,22 +210,32 @@ export function CustomerApp() {
     if (idToken) {
       idTokenRef.current = idToken;
     }
-    const meData = await api.getMe();
-    setMe(meData);
-    const res = await api.listDeliveries({ limit: 20 });
-    setDeliveries(res.deliveries);
-    const targetDelivery =
-      res.deliveries.find((d) => d.status === "IN_TRANSIT") ??
-      res.deliveries.find((d) => d.status === "DISPATCHED") ??
-      res.deliveries[0];
-    if (targetDelivery) {
-      const trk = await api.getDeliveryTracking(targetDelivery.id);
-      setTracking(trk);
+    try {
+      const meData = await api.getMe();
+      setMe(meData);
+      const res = await api.listDeliveries({ limit: 20 });
+      setDeliveries(res.deliveries);
+      const targetDelivery =
+        res.deliveries.find((d) => d.status === "IN_TRANSIT") ??
+        res.deliveries.find((d) => d.status === "DISPATCHED") ??
+        res.deliveries[0];
+      if (targetDelivery) {
+        const trk = await api.getDeliveryTracking(targetDelivery.id);
+        setTracking(trk);
+      }
+      if (refreshToken) {
+        scheduleRefresh(refreshToken, expiresIn ?? 300);
+      }
+      setAuthenticated(true);
+    } catch (err) {
+      setCustomerToken(null);
+      idTokenRef.current = null;
+      setMe(null);
+      setDeliveries([]);
+      setTracking(null);
+      setAuthenticated(false);
+      throw err;
     }
-    if (refreshToken) {
-      scheduleRefresh(refreshToken, expiresIn ?? 300);
-    }
-    setAuthenticated(true);
   }
 
   async function handleLogin(e: FormEvent) {
@@ -287,7 +297,9 @@ export function CustomerApp() {
     } catch (err) {
       clearRefreshTimer();
       refreshTokenRef.current = null;
-      customerToken = null;
+      setCustomerToken(null);
+      setMe(null);
+      setAuthenticated(false);
       setError(err instanceof Error ? err.message : "Falha na autenticação.");
     } finally {
       setLoading(false);
@@ -355,7 +367,7 @@ export function CustomerApp() {
                 clientId,
                 redirectUri: `${window.location.origin}/`,
               });
-              savePkceTransaction({ state: tx.state, nonce: tx.nonce, codeVerifier: tx.codeVerifier });
+              savePkceTransaction(tx);
               window.location.assign(tx.url);
             }}
             style={{ padding: 10, borderRadius: 6, background: "#0f172a", color: "#fff", border: "none", fontWeight: 600, cursor: "pointer" }}

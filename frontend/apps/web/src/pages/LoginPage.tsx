@@ -22,6 +22,12 @@ export function LoginPage() {
     useEffect(() => {
         if (typeof window === 'undefined') return
         const params = new URLSearchParams(window.location.search)
+        const oauthError = params.get('error')
+        if (oauthError) {
+            window.history.replaceState({}, document.title, window.location.pathname)
+            setOidcError(params.get('error_description') || 'Autenticação OIDC cancelada ou recusada.')
+            return
+        }
         const code = params.get('code')
         const returnedState = params.get('state')
         if (!code || !returnedState) return
@@ -45,8 +51,8 @@ export function LoginPage() {
                 window.history.replaceState({}, document.title, window.location.pathname)
                 const jwksUri = (import.meta.env.VITE_OIDC_JWKS_URI ?? '').trim()
                 const issuer = (import.meta.env.VITE_OIDC_ISSUER_URL ?? '').trim()
-                if (!tokens.id_token || !jwksUri || !issuer) {
-                    throw new Error('Configuração OIDC ou ID Token ausente para validação.')
+                if (!tokens.id_token || !tokens.expectedNonce || !jwksUri || !issuer) {
+                    throw new Error('Configuração OIDC, nonce ou ID Token ausente para validação.')
                 }
                 await verifyIdTokenWithJwks({
                     idToken: tokens.id_token,
@@ -80,7 +86,14 @@ export function LoginPage() {
             clientId,
             redirectUri: `${window.location.origin}/login`
         })
-        savePkceTransaction({ state: tx.state, nonce: tx.nonce, codeVerifier: tx.codeVerifier })
+        savePkceTransaction({
+            state: tx.state,
+            nonce: tx.nonce,
+            codeVerifier: tx.codeVerifier,
+            redirectUri: tx.redirectUri,
+            createdAt: tx.createdAt,
+            expiresAt: tx.expiresAt
+        })
         window.location.assign(tx.url)
     }
 
@@ -376,6 +389,21 @@ export function LoginPage() {
                                 }}
                             >
                                 {oidcLoading || loading ? 'Autenticando...' : 'Entrar com OIDC'}
+                            </Button>
+                            <Button
+                                type="button"
+                                onClick={handlePkceLogin}
+                                disabled={oidcLoading || loading}
+                                style={{
+                                    width: '100%',
+                                    marginTop: 10,
+                                    background: '#0f172a',
+                                    borderColor: '#0f172a',
+                                    padding: '11px 16px',
+                                    fontSize: 15
+                                }}
+                            >
+                                Entrar com SSO (PKCE)
                             </Button>
                         </form>
                     ) : (

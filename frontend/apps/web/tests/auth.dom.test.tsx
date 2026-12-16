@@ -1,183 +1,285 @@
-// @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import * as authPkg from "@viagem-segura/auth";
+import { AuthProvider, useAuth } from "../src/contexts/AuthContext";
 import { Header } from "../src/layouts/Header";
-import { resolveAllowedPostLogoutRedirectUri, buildSsoLogoutUrl } from "@viagem-segura/auth";
+import { ProtectedRoute } from "../src/App";
+import { LoginPage } from "../src/pages/LoginPage";
+import { apiClient } from "../src/services/api";
+import { MembershipRole } from "@viagem-segura/types";
 
-const mockLogout = vi.fn();
-const mockLoginWithToken = vi.fn().mockResolvedValue(true);
-const mockLoginWithOidcTokens = vi.fn().mockResolvedValue(true);
-const mockHasRole = vi.fn().mockReturnValue(true);
+vi.mock("@viagem-segura/auth", async () => {
+  const actual = await vi.importActual<typeof import("@viagem-segura/auth")>("@viagem-segura/auth");
+  return {
+    ...actual,
+    buildPkceAuthorizeUrl: vi.fn(),
+    exchangePkceCodeForTokens: vi.fn(),
+    verifyIdTokenWithJwks: vi.fn(),
+    revokeRefreshToken: vi.fn().mockResolvedValue(true),
+  };
+});
 
-let mockSession: {
-  user: { sub: string; name?: string; email?: string; emailVerified?: boolean };
-  org: { id: string; name: string; role: string };
-} | null = {
-  user: { sub: "kc-1", name: "Admin Teste", email: "admin@empresa.com", emailVerified: true },
-  org: { id: "org-1", name: "Empresa Oficial", role: "ADMIN" },
-};
+function AuthHarness() {
+  const { session, error, loginWithOidcTokens, logout } = useAuth();
+  return (
+    <div>
+      {session ? (
+        <Header />
+      ) : (
+        <span data-testid="logged-out">Desconectado</span>
+      )}
+      {error && <span role="alert">{error}</span>}
+      <button onClick={() => loginWithOidcTokens("access-1", "refresh-1", 10, "id-1")}>
+        Simular Sessão
+      </button>
+      <button onClick={() => logout()}>Sair</button>
+    </div>
+  );
+}
 
-vi.mock("../src/contexts/AuthContext", () => ({
-  useAuth: () => ({
-    session: mockSession,
-    loading: false,
-    error: null,
-    loginWithToken: mockLoginWithToken,
-    loginWithOidcTokens: mockLoginWithOidcTokens,
-    logout: mockLogout,
-    hasRole: mockHasRole,
-  }),
-}));
-
-describe("WEB DOM – OIDC + PKCE (8 cenários)", () => {
+describe("WEB Auth DOM (8 cenários)", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    mockSession = {
-      user: { sub: "kc-1", name: "Admin Teste", email: "admin@empresa.com", emailVerified: true },
-      org: { id: "org-1", name: "Empresa Oficial", role: "ADMIN" },
-    };
+    vi.restoreAllMocks();
+    vi.stubEnv("VITE_OIDC_CLIENT_ID", "viagem-rastreada-web");
+    vi.stubEnv("VITE_OIDC_TOKEN_URL", "https://auth.example.com/token");
+    vi.stubEnv("VITE_OIDC_JWKS_URI", "https://auth.example.com/jwks");
+    vi.stubEnv("VITE_OIDC_ISSUER_URL", "https://auth.example.com/realms/prod");
+    sessionStorage.clear();
+    localStorage.clear();
+    window.history.replaceState({}, "", "/");
   });
 
   afterEach(() => {
     cleanup();
-    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
   });
 
-  it("1. Identidade: exibe nome, email, papel e organização no Header", () => {
+  it("1. Identidade: exibe nome do usuário, e-mail, organização e papel no Header", async () => {
+    vi.spyOn(apiClient, "getMe").mockResolvedValue({
+      user: { id: "u1", sub: "sub-1", email: "admin@viagem.com", name: "Gestor Silva" },
+      org: { id: "org-1", name: "Transportadora Alfa", role: MembershipRole.ADMIN },
+    });
+
     render(
       <MemoryRouter>
-        <Header />
+        <AuthProvider>
+          <AuthHarness />
+        </AuthProvider>
       </MemoryRouter>,
     );
-    expect(screen.getByText("Empresa Oficial")).toBeTruthy();
-    expect(screen.getByText("ADMIN")).toBeTruthy();
-    expect(screen.getByText("Admin Teste (admin@empresa.com)")).toBeTruthy();
+
+    fireEvent.click(screen.getByText("Simular Sessão"));
+    await waitFor(() => {
+      expect(screen.getByText(/Transportadora Alfa/i)).toBeTruthy();
+      expect(screen.getByText(/Gestor Silva/i)).toBeTruthy();
+    });
   });
 
-  it("2. Login: aciona loginWithToken e exibe fluxo SSO/OIDC na LoginPage", async () => {
-    mockSession = null;
-    const { LoginPage } = await import("../src/pages/LoginPage");
+  it("2. Login: inicia fluxo Authorization Code + PKCE S256", async () => {
+    vi.mocked(authPkg.buildPkceAuthorizeUrl).mockResolvedValue({
+      url: "https://auth.example.com/auth?code_challenge_method=S256",
+      state: "st-1",
+      nonce: "nn-1",
+      codeVerifier: "cv-1",
+      redirectUri: "http://localhost:3000/login",
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 60000,
+    });
+    const assignMock = vi.fn();
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", {
+      value: { ...originalLocation, origin: "http://localhost:3000", assign: assignMock },
+      writable: true,
+      configurable: true,
+    });
+
     render(
       <MemoryRouter initialEntries={["/login"]}>
-        <LoginPage />
+        <AuthProvider>
+          <LoginPage />
+        </AuthProvider>
       </MemoryRouter>,
     );
-    const tokenTab = screen.queryByRole("button", { name: /token/i });
-    if (tokenTab) fireEvent.click(tokenTab);
-    const input = screen.getByPlaceholderText(/JWT emitido/i);
-    fireEvent.change(input, { target: { value: "header.payload.sig" } });
-    fireEvent.submit(input.closest("form")!);
-    await waitFor(() => expect(mockLoginWithToken).toHaveBeenCalledWith("header.payload.sig"));
-  });
 
-  it("3. Callback: falha segura sem criar sessão quando JWKS/ID Token estão ausentes", async () => {
-    mockSession = null;
-    window.history.replaceState({}, "", "/login?code=abc&state=xyz");
-    const { LoginPage } = await import("../src/pages/LoginPage");
-    render(
-      <MemoryRouter initialEntries={["/login?code=abc&state=xyz"]}>
-        <LoginPage />
-      </MemoryRouter>,
-    );
+    const ssoBtn = screen.getByRole("button", { name: /Entrar com SSO \(PKCE\)/i });
+    fireEvent.click(ssoBtn);
     await waitFor(() => {
-      expect(mockLoginWithOidcTokens).not.toHaveBeenCalled();
+      expect(authPkg.buildPkceAuthorizeUrl).toHaveBeenCalled();
+      expect(assignMock).toHaveBeenCalledWith(expect.stringContaining("code_challenge_method=S256"));
     });
-    window.history.replaceState({}, "", "/");
+    Object.defineProperty(window, "location", { value: originalLocation, writable: true, configurable: true });
   });
 
-  it("4. Renovação: realiza fetch com grant_type=refresh_token e trata falha encerrando sessão", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 400,
-      json: async () => ({ error: "invalid_grant" }),
+  it("3. Callback: troca code, valida ID Token via JWKS e cria sessão", async () => {
+    vi.mocked(authPkg.exchangePkceCodeForTokens).mockResolvedValue({
+      access_token: "acc-cb",
+      refresh_token: "ref-cb",
+      id_token: "id-cb",
+      expires_in: 300,
+      expectedNonce: "nn-cb",
     });
-    vi.stubGlobal("fetch", fetchMock);
-    const res = await fetch("/oidc/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        client_id: "viagem-rastreada-web",
-        refresh_token: "rt-invalid",
-      }).toString(),
+    vi.mocked(authPkg.verifyIdTokenWithJwks).mockResolvedValue({ sub: "sub-cb", nonce: "nn-cb" });
+    vi.spyOn(apiClient, "getMe").mockResolvedValue({
+      user: { id: "u1", sub: "sub-cb", email: "op@viagem.com", name: "Operador" },
+      org: { id: "org-1", name: "Org Teste", role: MembershipRole.DISPATCHER },
     });
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/oidc/token",
-      expect.objectContaining({
-        method: "POST",
-        body: expect.stringContaining("grant_type=refresh_token"),
+
+    window.history.replaceState({}, "", "/login?code=abc&state=st-cb");
+
+    render(
+      <MemoryRouter initialEntries={["/login?code=abc&state=st-cb"]}>
+        <AuthProvider>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/dashboard" element={<div>Painel Interno</div>} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(authPkg.verifyIdTokenWithJwks).toHaveBeenCalled();
+      expect(screen.getByText("Painel Interno")).toBeTruthy();
+    });
+  });
+
+  it("4. Renovação: renova access token com refresh token sem armazenar em localStorage", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(apiClient, "getMe").mockResolvedValue({
+      user: { id: "u1", sub: "sub-1", email: "admin@viagem.com", name: "Gestor" },
+      org: { id: "org-1", name: "Org", role: MembershipRole.ADMIN },
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ access_token: "acc-new", refresh_token: "ref-new", expires_in: 300 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
       }),
     );
-    expect(res.ok).toBe(false);
-  });
 
-  it("5. Logout: aciona logout ao clicar em Sair e constrói URL SSO com id_token_hint", () => {
     render(
       <MemoryRouter>
-        <Header />
+        <AuthProvider>
+          <AuthHarness />
+        </AuthProvider>
       </MemoryRouter>,
     );
-    fireEvent.click(screen.getByRole("button", { name: /sair/i }));
-    expect(mockLogout).toHaveBeenCalledTimes(1);
-    const ssoUrl = buildSsoLogoutUrl({
-      endSessionEndpoint: "https://sso.local/logout",
-      postLogoutRedirectUri: "http://localhost:5173/login",
-      idTokenHint: "id-hint-web",
+
+    fireEvent.click(screen.getByText("Simular Sessão"));
+    await vi.waitFor(() => expect(screen.getByText(/Gestor/i)).toBeTruthy());
+
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(fetchSpy).toHaveBeenCalled();
+    expect(localStorage.getItem("vg_token")).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("5. Logout: limpa identidade, revoga refresh token e remove sessão", async () => {
+    vi.spyOn(apiClient, "getMe").mockResolvedValue({
+      user: { id: "u1", sub: "sub-1", email: "admin@viagem.com", name: "Gestor" },
+      org: { id: "org-1", name: "Org", role: MembershipRole.ADMIN },
     });
-    expect(ssoUrl).toContain("id_token_hint=id-hint-web");
-  });
 
-  it("6. Expiração: oculta identidade e botão Sair quando sessão expira", () => {
-    mockSession = null;
     render(
       <MemoryRouter>
-        <Header />
+        <AuthProvider>
+          <AuthHarness />
+        </AuthProvider>
       </MemoryRouter>,
     );
-    expect(screen.queryByRole("button", { name: /sair/i })).toBeNull();
-    expect(screen.queryByText("Empresa Oficial")).toBeNull();
+
+    fireEvent.click(screen.getByText("Simular Sessão"));
+    await waitFor(() => expect(screen.getByText(/Gestor/i)).toBeTruthy());
+
+    fireEvent.click(screen.getAllByText("Sair")[0]);
+    await waitFor(() => {
+      expect(screen.getByTestId("logged-out")).toBeTruthy();
+      expect(sessionStorage.getItem("vg_token")).toBeNull();
+    });
   });
 
-  it("7. Redirecionamento: valida destino permitido e redireciona usuário autenticado", async () => {
-    expect(
-      resolveAllowedPostLogoutRedirectUri("https://evil.example/phish", "http://localhost:5173"),
-    ).toBe("http://localhost:5173/");
-    expect(
-      resolveAllowedPostLogoutRedirectUri("http://localhost:5173/login", "http://localhost:5173"),
-    ).toBe("http://localhost:5173/login");
+  it("6. Expiração: encerra sessão quando refresh token falha", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(apiClient, "getMe").mockResolvedValue({
+      user: { id: "u1", sub: "sub-1", email: "admin@viagem.com", name: "Gestor" },
+      org: { id: "org-1", name: "Org", role: MembershipRole.ADMIN },
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 }),
+    );
 
-    const { LoginPage } = await import("../src/pages/LoginPage");
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <AuthHarness />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByText("Simular Sessão"));
+    await vi.waitFor(() => expect(screen.getByText(/Gestor/i)).toBeTruthy());
+
+    await vi.advanceTimersByTimeAsync(11_000);
+    await vi.waitFor(() => {
+      expect(screen.getByTestId("logged-out")).toBeTruthy();
+    });
+    vi.useRealTimers();
+  });
+
+  it("7. Redirecionamento: redireciona usuário autenticado de /login para /dashboard", async () => {
+    vi.spyOn(apiClient, "getMe").mockResolvedValue({
+      user: { id: "u1", sub: "sub-1", email: "admin@viagem.com", name: "Gestor" },
+      org: { id: "org-1", name: "Org", role: MembershipRole.ADMIN },
+    });
+
+    function Wrapper() {
+      const { loginWithOidcTokens } = useAuth();
+      return (
+        <>
+          <button onClick={() => loginWithOidcTokens("acc-1")}>Logar</button>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/dashboard" element={<div>Dashboard Destino</div>} />
+          </Routes>
+        </>
+      );
+    }
+
     render(
       <MemoryRouter initialEntries={["/login"]}>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/dashboard" element={<div>Dashboard Oficial</div>} />
-        </Routes>
+        <AuthProvider>
+          <Wrapper />
+        </AuthProvider>
       </MemoryRouter>,
     );
-    expect(screen.getByText("Dashboard Oficial")).toBeTruthy();
+
+    fireEvent.click(screen.getByText("Logar"));
+    await waitFor(() => {
+      expect(screen.getByText("Dashboard Destino")).toBeTruthy();
+    });
   });
 
-  it("8. Proteção de rotas: bloqueia acesso sem sessão e redireciona para /login", async () => {
-    mockSession = null;
-    const { ProtectedRoute } = await import("../src/App");
+  it("8. Proteção de rotas: redireciona usuário não autenticado para /login", () => {
     render(
       <MemoryRouter initialEntries={["/dashboard"]}>
-        <Routes>
-          <Route path="/login" element={<div>Tela de Login</div>} />
-          <Route
-            path="/dashboard"
-            element={
-              <ProtectedRoute allowedRoles={["ADMIN"]}>
-                <div>Conteúdo Protegido</div>
-              </ProtectedRoute>
-            }
-          />
-        </Routes>
+        <AuthProvider>
+          <Routes>
+            <Route path="/login" element={<div>Tela de Login</div>} />
+            <Route
+              path="/dashboard"
+              element={
+                <ProtectedRoute allowedRoles={[MembershipRole.ADMIN]}>
+                  <div>Área Protegida</div>
+                </ProtectedRoute>
+              }
+            />
+          </Routes>
+        </AuthProvider>
       </MemoryRouter>,
     );
+
     expect(screen.getByText("Tela de Login")).toBeTruthy();
-    expect(screen.queryByText("Conteúdo Protegido")).toBeNull();
+    expect(screen.queryByText("Área Protegida")).toBeNull();
   });
 });

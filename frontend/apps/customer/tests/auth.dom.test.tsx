@@ -1,45 +1,56 @@
-// @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
+import * as authPkg from "@viagem-segura/auth";
+import { CustomerApp } from "../src/App";
 
-const mockGetMe = vi.fn().mockResolvedValue({
-  user: { sub: "cus-1", name: "Cliente Teste", email: "cliente@empresa.com" },
-  org: { id: "org-1", role: "CUSTOMER" },
-});
-const mockListDeliveries = vi.fn().mockResolvedValue({ deliveries: [] });
-const mockVerifyIdTokenWithJwks = vi.fn().mockResolvedValue({ sub: "cus-1", nonce: "n-1" });
-const mockExchangePkceCodeForTokens = vi.fn().mockResolvedValue({
-  access_token: "acc-customer",
-  refresh_token: "ref-customer",
-  id_token: "id-customer",
-  expires_in: 300,
-  expectedNonce: "n-1",
-});
-const mockRevokeRefreshToken = vi.fn().mockResolvedValue(true);
-
-vi.mock("@viagem-segura/api-client", () => ({
-  createApiClient: () => ({
-    getMe: mockGetMe,
-    listDeliveries: mockListDeliveries,
-    getDeliveryTracking: vi.fn().mockResolvedValue(null),
-    listCustomerInvites: vi.fn().mockResolvedValue({ invites: [] }),
-    listCustomerServiceRequests: vi.fn().mockResolvedValue({ requests: [] }),
-  }),
+const { mockGetMe, mockListDeliveries } = vi.hoisted(() => ({
+  mockGetMe: vi.fn(),
+  mockListDeliveries: vi.fn(),
 }));
+
+vi.mock("@viagem-segura/api-client", async () => {
+  const actual = await vi.importActual<typeof import("@viagem-segura/api-client")>("@viagem-segura/api-client");
+  return {
+    ...actual,
+    createApiClient: () => ({
+      getMe: mockGetMe,
+      listDeliveries: mockListDeliveries,
+    }),
+  };
+});
 
 vi.mock("@viagem-segura/auth", async () => {
   const actual = await vi.importActual<typeof import("@viagem-segura/auth")>("@viagem-segura/auth");
   return {
     ...actual,
-    verifyIdTokenWithJwks: mockVerifyIdTokenWithJwks,
-    exchangePkceCodeForTokens: mockExchangePkceCodeForTokens,
-    revokeRefreshToken: mockRevokeRefreshToken,
+    buildPkceAuthorizeUrl: vi.fn(),
+    exchangePkceCodeForTokens: vi.fn(),
+    verifyIdTokenWithJwks: vi.fn(),
+    revokeRefreshToken: vi.fn().mockResolvedValue(true),
   };
 });
 
-describe("CUSTOMER DOM – OIDC + PKCE (8 cenários)", () => {
+function setupValidCallbackMocks(expiresIn = 300) {
+  vi.mocked(authPkg.exchangePkceCodeForTokens).mockResolvedValue({
+    access_token: "cust-acc",
+    refresh_token: "cust-ref",
+    id_token: "cust-id",
+    expires_in: expiresIn,
+    expectedNonce: "cust-nonce",
+  });
+  vi.mocked(authPkg.verifyIdTokenWithJwks).mockResolvedValue({ sub: "cust-1", nonce: "cust-nonce" });
+  mockGetMe.mockResolvedValue({
+    user: { id: "c1", sub: "cust-1", email: "cliente@viagem.com", name: "Maria Cliente" },
+    org: { id: "org-1", name: "Cliente VIP", role: "CUSTOMER" },
+  });
+  mockListDeliveries.mockResolvedValue({ deliveries: [] });
+}
+
+describe("CUSTOMER Auth DOM (8 cenários individuais)", () => {
   beforeEach(() => {
-    vi.resetModules();
+    vi.restoreAllMocks();
+    mockGetMe.mockReset();
+    mockListDeliveries.mockReset();
     sessionStorage.clear();
     localStorage.clear();
     window.history.replaceState({}, "", "/");
@@ -47,84 +58,140 @@ describe("CUSTOMER DOM – OIDC + PKCE (8 cenários)", () => {
 
   afterEach(() => {
     cleanup();
-    vi.clearAllMocks();
+    vi.useRealTimers();
   });
 
-  it("1. Identidade: exibe nome e papel do cliente autenticado após login", async () => {
-    const { CustomerApp } = await import("../src/App");
+  it("1. Identidade: exibe nome e papel reais do cliente retornados por GET /me", async () => {
+    setupValidCallbackMocks();
+    window.history.replaceState({}, "", "/?code=cust-code&state=cust-state");
     render(<CustomerApp />);
-    fireEvent.click(screen.getByRole("button", { name: /token/i }));
-    const input = screen.getByPlaceholderText(/jwt|token/i);
-    fireEvent.change(input, { target: { value: "header.payload.sig" } });
-    fireEvent.submit(input.closest("form")!);
-    await waitFor(() => expect(screen.getByText(/Cliente Teste/i)).toBeTruthy());
-  });
 
-  it("2. Login: autentica com token Bearer e chama getMe", async () => {
-    const { CustomerApp } = await import("../src/App");
-    render(<CustomerApp />);
-    fireEvent.click(screen.getByRole("button", { name: /token/i }));
-    const input = screen.getByPlaceholderText(/jwt|token/i);
-    fireEvent.change(input, { target: { value: "bearer-cus" } });
-    fireEvent.submit(input.closest("form")!);
-    await waitFor(() => expect(mockGetMe).toHaveBeenCalled());
-  });
-
-  it("3. Callback: falha segura quando parâmetros OIDC obrigatórios estão ausentes", async () => {
-    window.history.replaceState({}, "", "/?code=abc&state=xyz");
-    const { CustomerApp } = await import("../src/App");
-    render(<CustomerApp />);
     await waitFor(() => {
-      expect(screen.getByText(/Configuração OIDC incompleta/i)).toBeTruthy();
+      expect(screen.getByText(/Maria Cliente/i)).toBeTruthy();
+      expect(screen.getByText(/CUSTOMER/i)).toBeTruthy();
     });
-    expect(mockGetMe).not.toHaveBeenCalled();
   });
 
-  it("4. Renovação: mantém sessão ativa sem gravar refresh token em localStorage", async () => {
-    const { CustomerApp } = await import("../src/App");
+  it("2. Login: inicia fluxo Authorization Code + PKCE S256", async () => {
+    vi.mocked(authPkg.buildPkceAuthorizeUrl).mockResolvedValue({
+      url: "https://auth.example.com/auth?code_challenge_method=S256",
+      state: "st-c",
+      nonce: "nn-c",
+      codeVerifier: "cv-c",
+      redirectUri: "http://localhost:3002/",
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 60000,
+    });
+    const assignMock = vi.fn();
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", {
+      value: { ...originalLocation, origin: "http://localhost:3002", assign: assignMock },
+      writable: true,
+      configurable: true,
+    });
+
     render(<CustomerApp />);
-    fireEvent.click(screen.getByRole("button", { name: /token/i }));
-    const input = screen.getByPlaceholderText(/jwt|token/i);
-    fireEvent.change(input, { target: { value: "bearer-cus" } });
-    fireEvent.submit(input.closest("form")!);
-    await waitFor(() => expect(screen.getByRole("button", { name: /sair/i })).toBeTruthy());
-    expect(localStorage.getItem("refresh_token")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Entrar com SSO|Keycloak/i }));
+
+    await waitFor(() => {
+      expect(authPkg.buildPkceAuthorizeUrl).toHaveBeenCalled();
+    });
+    Object.defineProperty(window, "location", { value: originalLocation, writable: true, configurable: true });
   });
 
-  it("5. Logout: limpa sessão local ao clicar em Sair", async () => {
-    const { CustomerApp } = await import("../src/App");
+  it("3. Callback: troca code, valida ID Token via JWKS e cria sessão", async () => {
+    setupValidCallbackMocks();
+    window.history.replaceState({}, "", "/?code=cust-code&state=cust-state");
     render(<CustomerApp />);
-    fireEvent.click(screen.getByRole("button", { name: /token/i }));
-    const input = screen.getByPlaceholderText(/jwt|token/i);
-    fireEvent.change(input, { target: { value: "bearer-cus" } });
-    fireEvent.submit(input.closest("form")!);
-    await waitFor(() => expect(screen.getByRole("button", { name: /sair/i })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: /sair/i }));
-    await waitFor(() => expect(screen.getByText(/Sessão encerrada com sucesso/i)).toBeTruthy());
+
+    await waitFor(() => {
+      expect(authPkg.exchangePkceCodeForTokens).toHaveBeenCalled();
+      expect(authPkg.verifyIdTokenWithJwks).toHaveBeenCalled();
+      expect(screen.getByText(/Maria Cliente/i)).toBeTruthy();
+    });
   });
 
-  it("6. Expiração: retorna à tela de login quando getMe falha", async () => {
-    mockGetMe.mockRejectedValueOnce(new Error("Token expirado"));
-    const { CustomerApp } = await import("../src/App");
+  it("4. Renovação: renova access token com rotação de refresh token sem usar localStorage", async () => {
+    vi.useFakeTimers();
+    setupValidCallbackMocks(10);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ access_token: "cust-acc-2", refresh_token: "cust-ref-2", expires_in: 300 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    window.history.replaceState({}, "", "/?code=cust-code&state=cust-state");
     render(<CustomerApp />);
-    fireEvent.click(screen.getByRole("button", { name: /token/i }));
-    const input = screen.getByPlaceholderText(/jwt|token/i);
-    fireEvent.change(input, { target: { value: "expired-cus" } });
-    fireEvent.submit(input.closest("form")!);
-    await waitFor(() => expect(screen.queryByRole("button", { name: /sair/i })).toBeNull());
+
+    await vi.waitFor(() => expect(screen.getByText(/Maria Cliente/i)).toBeTruthy());
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(fetchSpy).toHaveBeenCalled();
+    expect(localStorage.getItem("vr_customer_token")).toBeNull();
   });
 
-  it("7. Redirecionamento: trata callback OIDC sem vazar sessão", async () => {
-    window.history.replaceState({}, "", "/?code=abc&state=xyz");
-    const { CustomerApp } = await import("../src/App");
+  it("5. Logout: limpa identidade, revoga refresh token e remove sessionStorage", async () => {
+    setupValidCallbackMocks();
+    window.history.replaceState({}, "", "/?code=cust-code&state=cust-state");
     render(<CustomerApp />);
-    await waitFor(() => expect(screen.getByText(/Configuração OIDC incompleta/i)).toBeTruthy());
+
+    await waitFor(() => expect(screen.getByText(/Maria Cliente/i)).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /Sair/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Maria Cliente/i)).toBeNull();
+      expect(sessionStorage.getItem("vr_customer_token")).toBeNull();
+    });
   });
 
-  it("8. Proteção de rotas: não exibe área autenticada sem sessão", async () => {
-    const { CustomerApp } = await import("../src/App");
+  it("6. Expiração: encerra sessão quando refresh token falha", async () => {
+    vi.useFakeTimers();
+    setupValidCallbackMocks(10);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 }),
+    );
+
+    window.history.replaceState({}, "", "/?code=cust-code&state=cust-state");
     render(<CustomerApp />);
-    expect(screen.queryByRole("button", { name: /sair/i })).toBeNull();
-    expect(screen.getByRole("button", { name: /token/i })).toBeTruthy();
+
+    await vi.waitFor(() => expect(screen.getByText(/Maria Cliente/i)).toBeTruthy());
+    await vi.advanceTimersByTimeAsync(11_000);
+    vi.useRealTimers();
+    await waitFor(() => {
+      expect(screen.queryByText(/Maria Cliente/i)).toBeNull();
+    });
+  });
+
+  it("7. Redirecionamento: redireciona para authorizeEndpoint com code_challenge_method=S256", async () => {
+    vi.mocked(authPkg.buildPkceAuthorizeUrl).mockResolvedValue({
+      url: "https://auth.example.com/auth?code_challenge_method=S256&state=st-rc",
+      state: "st-rc",
+      nonce: "nn-rc",
+      codeVerifier: "cv-rc",
+      redirectUri: "http://localhost:3002/",
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 60000,
+    });
+    const assignMock = vi.fn();
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", {
+      value: { ...originalLocation, origin: "http://localhost:3002", assign: assignMock },
+      writable: true,
+      configurable: true,
+    });
+
+    render(<CustomerApp />);
+    fireEvent.click(screen.getByRole("button", { name: /Entrar com SSO|Keycloak/i }));
+
+    await waitFor(() => {
+      expect(assignMock).toHaveBeenCalledWith(expect.stringContaining("code_challenge_method=S256"));
+    });
+    Object.defineProperty(window, "location", { value: originalLocation, writable: true, configurable: true });
+  });
+
+  it("8. Proteção de rotas: sem sessão válida permanece na tela de login", () => {
+    render(<CustomerApp />);
+    expect(screen.getByRole("button", { name: /Entrar com SSO|Keycloak/i })).toBeTruthy();
+    expect(screen.queryByText(/Maria Cliente/i)).toBeNull();
   });
 });

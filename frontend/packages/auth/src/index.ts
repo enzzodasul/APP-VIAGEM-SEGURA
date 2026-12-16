@@ -4,6 +4,9 @@ export interface PkceTransaction {
   state: string;
   nonce: string;
   codeVerifier: string;
+  redirectUri: string;
+  createdAt: number;
+  expiresAt: number;
 }
 
 export interface TokenExchangeResult {
@@ -50,6 +53,8 @@ export function consumePkceTransaction(): PkceTransaction | null {
   }
 }
 
+const PKCE_TX_TTL_MS = 10 * 60 * 1000;
+
 export async function buildPkceAuthorizeUrl(params: {
   authorizeEndpoint: string;
   clientId: string;
@@ -60,6 +65,8 @@ export async function buildPkceAuthorizeUrl(params: {
   const nonce = generateRandomString(32);
   const codeVerifier = generateRandomString(64);
   const codeChallenge = await generateCodeChallenge(codeVerifier);
+  const createdAt = Date.now();
+  const expiresAt = createdAt + PKCE_TX_TTL_MS;
 
   const url = new URL(params.authorizeEndpoint);
   url.searchParams.set("response_type", "code");
@@ -71,7 +78,7 @@ export async function buildPkceAuthorizeUrl(params: {
   url.searchParams.set("code_challenge", codeChallenge);
   url.searchParams.set("code_challenge_method", "S256");
 
-  return { url: url.toString(), state, nonce, codeVerifier };
+  return { url: url.toString(), state, nonce, codeVerifier, redirectUri: params.redirectUri, createdAt, expiresAt };
 }
 
 export async function exchangePkceCodeForTokens(params: {
@@ -81,9 +88,18 @@ export async function exchangePkceCodeForTokens(params: {
   code: string;
   returnedState: string;
 }): Promise<TokenExchangeResult> {
+  if (!params.code || !params.returnedState) {
+    throw new Error("Parâmetros de callback OIDC ausentes.");
+  }
   const tx = consumePkceTransaction();
   if (!tx || tx.state !== params.returnedState) {
     throw new Error("Estado OIDC inválido ou expirado.");
+  }
+  if (typeof tx.expiresAt !== "number" || Date.now() > tx.expiresAt) {
+    throw new Error("Transação PKCE expirada. Inicie o login novamente.");
+  }
+  if (tx.redirectUri && tx.redirectUri !== params.redirectUri) {
+    throw new Error("Redirect URI divergente da transação PKCE.");
   }
   const res = await fetch(params.tokenEndpoint, {
     method: "POST",
@@ -165,10 +181,10 @@ export async function verifyIdTokenWithJwks(params: {
   jwksUri: string;
   issuer: string;
   audience: string;
-  expectedNonce?: string;
+  expectedNonce: string;
 }): Promise<JWTPayload> {
-  if (!params.idToken || !params.jwksUri || !params.issuer || !params.audience) {
-    throw new Error("Configuração OIDC ou ID Token ausente para validação.");
+  if (!params.idToken || !params.jwksUri || !params.issuer || !params.audience || !params.expectedNonce) {
+    throw new Error("Configuração OIDC, nonce ou ID Token ausente para validação.");
   }
   const jwks = createRemoteJWKSet(new URL(params.jwksUri));
   const { payload } = await jwtVerify(params.idToken, jwks, {
@@ -176,8 +192,11 @@ export async function verifyIdTokenWithJwks(params: {
     audience: params.audience,
     algorithms: ["RS256"],
   });
-  if (params.expectedNonce && payload.nonce !== params.expectedNonce) {
+  if (payload.nonce !== params.expectedNonce) {
     throw new Error("Nonce inválido no ID Token.");
+  }
+  if (typeof payload.azp === "string" && payload.azp !== params.audience) {
+    throw new Error("Authorized party (azp) inválido no ID Token.");
   }
   return payload;
 }

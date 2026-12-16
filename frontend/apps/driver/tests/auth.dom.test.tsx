@@ -1,46 +1,60 @@
-// @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
+import * as authPkg from "@viagem-segura/auth";
+import { DriverApp } from "../src/App";
 
-const mockGetMe = vi.fn().mockResolvedValue({
-  user: { sub: "drv-1", name: "Motorista Teste", email: "driver@empresa.com" },
-  org: { id: "org-1", role: "DRIVER" },
-});
-const mockListDeliveries = vi.fn().mockResolvedValue({ deliveries: [] });
-const mockVerifyIdTokenWithJwks = vi.fn().mockResolvedValue({ sub: "drv-1", nonce: "n-1" });
-const mockExchangePkceCodeForTokens = vi.fn().mockResolvedValue({
-  access_token: "acc-driver",
-  refresh_token: "ref-driver",
-  id_token: "id-driver",
-  expires_in: 300,
-  expectedNonce: "n-1",
-});
-const mockRevokeRefreshToken = vi.fn().mockResolvedValue(true);
-
-vi.mock("@viagem-segura/api-client", () => ({
-  createApiClient: () => ({
-    getMe: mockGetMe,
-    listDeliveries: mockListDeliveries,
-    getActiveDriverDelivery: vi.fn().mockResolvedValue(null),
-    listDriverInvites: vi.fn().mockResolvedValue({ invites: [] }),
-    listDriverCommercialNetworks: vi.fn().mockResolvedValue({ networks: [] }),
-    listDriverServiceRequests: vi.fn().mockResolvedValue({ requests: [] }),
-  }),
+const { mockGetMe, mockListDeliveries, mockGetActiveDelivery } = vi.hoisted(() => ({
+  mockGetMe: vi.fn(),
+  mockListDeliveries: vi.fn(),
+  mockGetActiveDelivery: vi.fn(),
 }));
+
+vi.mock("@viagem-segura/api-client", async () => {
+  const actual = await vi.importActual<typeof import("@viagem-segura/api-client")>("@viagem-segura/api-client");
+  return {
+    ...actual,
+    createApiClient: () => ({
+      getMe: mockGetMe,
+      listDeliveries: mockListDeliveries,
+      getActiveDelivery: mockGetActiveDelivery,
+    }),
+  };
+});
 
 vi.mock("@viagem-segura/auth", async () => {
   const actual = await vi.importActual<typeof import("@viagem-segura/auth")>("@viagem-segura/auth");
   return {
     ...actual,
-    verifyIdTokenWithJwks: mockVerifyIdTokenWithJwks,
-    exchangePkceCodeForTokens: mockExchangePkceCodeForTokens,
-    revokeRefreshToken: mockRevokeRefreshToken,
+    buildPkceAuthorizeUrl: vi.fn(),
+    exchangePkceCodeForTokens: vi.fn(),
+    verifyIdTokenWithJwks: vi.fn(),
+    revokeRefreshToken: vi.fn().mockResolvedValue(true),
   };
 });
 
-describe("DRIVER DOM – OIDC + PKCE (8 cenários)", () => {
+function setupValidCallbackMocks(expiresIn = 300) {
+  vi.mocked(authPkg.exchangePkceCodeForTokens).mockResolvedValue({
+    access_token: "drv-acc",
+    refresh_token: "drv-ref",
+    id_token: "drv-id",
+    expires_in: expiresIn,
+    expectedNonce: "drv-nonce",
+  });
+  vi.mocked(authPkg.verifyIdTokenWithJwks).mockResolvedValue({ sub: "drv-1", nonce: "drv-nonce" });
+  mockGetMe.mockResolvedValue({
+    user: { id: "d1", sub: "drv-1", email: "motorista@viagem.com", name: "Carlos Motorista" },
+    org: { id: "org-1", name: "Frota Sul", role: "DRIVER" },
+  });
+  mockListDeliveries.mockResolvedValue({ deliveries: [] });
+  mockGetActiveDelivery.mockResolvedValue({ delivery: null });
+}
+
+describe("DRIVER Auth DOM (8 cenários individuais + regressão)", () => {
   beforeEach(() => {
-    vi.resetModules();
+    vi.restoreAllMocks();
+    mockGetMe.mockReset();
+    mockListDeliveries.mockReset();
+    mockGetActiveDelivery.mockReset();
     sessionStorage.clear();
     localStorage.clear();
     window.history.replaceState({}, "", "/");
@@ -48,84 +62,156 @@ describe("DRIVER DOM – OIDC + PKCE (8 cenários)", () => {
 
   afterEach(() => {
     cleanup();
-    vi.clearAllMocks();
+    vi.useRealTimers();
   });
 
-  it("1. Identidade: exibe nome e papel do motorista autenticado após login", async () => {
-    const { DriverApp } = await import("../src/App");
+  it("1. Identidade: exibe nome e papel reais do motorista retornados por GET /me", async () => {
+    setupValidCallbackMocks();
+    window.history.replaceState({}, "", "/?code=drv-code&state=drv-state");
     render(<DriverApp />);
-    fireEvent.click(screen.getByRole("button", { name: /token/i }));
-    const input = screen.getByPlaceholderText(/jwt|token/i);
-    fireEvent.change(input, { target: { value: "header.payload.sig" } });
-    fireEvent.submit(input.closest("form")!);
-    await waitFor(() => expect(screen.getByText(/Motorista Teste/i)).toBeTruthy());
-  });
 
-  it("2. Login: autentica com token Bearer e chama getMe", async () => {
-    const { DriverApp } = await import("../src/App");
-    render(<DriverApp />);
-    fireEvent.click(screen.getByRole("button", { name: /token/i }));
-    const input = screen.getByPlaceholderText(/jwt|token/i);
-    fireEvent.change(input, { target: { value: "bearer-drv" } });
-    fireEvent.submit(input.closest("form")!);
-    await waitFor(() => expect(mockGetMe).toHaveBeenCalled());
-  });
-
-  it("3. Callback: falha segura quando parâmetros OIDC obrigatórios estão ausentes", async () => {
-    window.history.replaceState({}, "", "/?code=abc&state=xyz");
-    const { DriverApp } = await import("../src/App");
-    render(<DriverApp />);
     await waitFor(() => {
-      expect(screen.getByText(/Configuração OIDC incompleta/i)).toBeTruthy();
+      expect(screen.getByText(/Carlos Motorista/i)).toBeTruthy();
+      expect(screen.getByText(/DRIVER/i)).toBeTruthy();
     });
-    expect(mockGetMe).not.toHaveBeenCalled();
   });
 
-  it("4. Renovação: mantém sessão ativa sem gravar refresh token em localStorage", async () => {
-    const { DriverApp } = await import("../src/App");
+  it("2. Login: inicia fluxo Authorization Code + PKCE S256", async () => {
+    vi.mocked(authPkg.buildPkceAuthorizeUrl).mockResolvedValue({
+      url: "https://auth.example.com/auth?code_challenge_method=S256",
+      state: "st-d",
+      nonce: "nn-d",
+      codeVerifier: "cv-d",
+      redirectUri: "http://localhost:3001/",
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 60000,
+    });
+    const assignMock = vi.fn();
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", {
+      value: { ...originalLocation, origin: "http://localhost:3001", assign: assignMock },
+      writable: true,
+      configurable: true,
+    });
+
     render(<DriverApp />);
-    fireEvent.click(screen.getByRole("button", { name: /token/i }));
-    const input = screen.getByPlaceholderText(/jwt|token/i);
-    fireEvent.change(input, { target: { value: "bearer-drv" } });
-    fireEvent.submit(input.closest("form")!);
-    await waitFor(() => expect(screen.getByRole("button", { name: /sair/i })).toBeTruthy());
-    expect(localStorage.getItem("refresh_token")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Entrar com SSO|Keycloak/i }));
+
+    await waitFor(() => {
+      expect(authPkg.buildPkceAuthorizeUrl).toHaveBeenCalled();
+    });
+    Object.defineProperty(window, "location", { value: originalLocation, writable: true, configurable: true });
   });
 
-  it("5. Logout: limpa sessão local ao clicar em Sair", async () => {
-    const { DriverApp } = await import("../src/App");
+  it("3. Callback: troca code, valida ID Token via JWKS e cria sessão", async () => {
+    setupValidCallbackMocks();
+    window.history.replaceState({}, "", "/?code=drv-code&state=drv-state");
     render(<DriverApp />);
-    fireEvent.click(screen.getByRole("button", { name: /token/i }));
-    const input = screen.getByPlaceholderText(/jwt|token/i);
-    fireEvent.change(input, { target: { value: "bearer-drv" } });
-    fireEvent.submit(input.closest("form")!);
-    await waitFor(() => expect(screen.getByRole("button", { name: /sair/i })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: /sair/i }));
-    await waitFor(() => expect(screen.getByText(/Sessão encerrada com sucesso/i)).toBeTruthy());
+
+    await waitFor(() => {
+      expect(authPkg.exchangePkceCodeForTokens).toHaveBeenCalled();
+      expect(authPkg.verifyIdTokenWithJwks).toHaveBeenCalled();
+      expect(screen.getByText(/Carlos Motorista/i)).toBeTruthy();
+    });
   });
 
-  it("6. Expiração: retorna à tela de login quando getMe falha", async () => {
-    mockGetMe.mockRejectedValueOnce(new Error("Token expirado"));
-    const { DriverApp } = await import("../src/App");
+  it("4. Renovação: renova access token com rotação de refresh token sem usar localStorage", async () => {
+    vi.useFakeTimers();
+    setupValidCallbackMocks(10);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ access_token: "drv-acc-2", refresh_token: "drv-ref-2", expires_in: 300 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    window.history.replaceState({}, "", "/?code=drv-code&state=drv-state");
     render(<DriverApp />);
-    fireEvent.click(screen.getByRole("button", { name: /token/i }));
-    const input = screen.getByPlaceholderText(/jwt|token/i);
-    fireEvent.change(input, { target: { value: "expired-drv" } });
-    fireEvent.submit(input.closest("form")!);
-    await waitFor(() => expect(screen.queryByRole("button", { name: /sair/i })).toBeNull());
+
+    await vi.waitFor(() => expect(screen.getByText(/Carlos Motorista/i)).toBeTruthy());
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(fetchSpy).toHaveBeenCalled();
+    expect(localStorage.getItem("vr_driver_token")).toBeNull();
   });
 
-  it("7. Redirecionamento: limpa query string de callback quando processado", async () => {
-    window.history.replaceState({}, "", "/?code=abc&state=xyz");
-    const { DriverApp } = await import("../src/App");
+  it("5. Logout: limpa identidade, revoga refresh token e remove sessionStorage", async () => {
+    setupValidCallbackMocks();
+    window.history.replaceState({}, "", "/?code=drv-code&state=drv-state");
     render(<DriverApp />);
-    await waitFor(() => expect(screen.getByText(/Configuração OIDC incompleta/i)).toBeTruthy());
+
+    await waitFor(() => expect(screen.getByText(/Carlos Motorista/i)).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /Sair/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Carlos Motorista/i)).toBeNull();
+      expect(sessionStorage.getItem("vr_driver_token")).toBeNull();
+    });
   });
 
-  it("8. Proteção de rotas: não exibe painel interno sem autenticação", async () => {
-    const { DriverApp } = await import("../src/App");
+  it("6. Expiração: encerra sessão quando refresh token falha", async () => {
+    vi.useFakeTimers();
+    setupValidCallbackMocks(10);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 }),
+    );
+
+    window.history.replaceState({}, "", "/?code=drv-code&state=drv-state");
     render(<DriverApp />);
-    expect(screen.queryByRole("button", { name: /sair/i })).toBeNull();
-    expect(screen.getByRole("button", { name: /token/i })).toBeTruthy();
+
+    await vi.waitFor(() => expect(screen.getByText(/Carlos Motorista/i)).toBeTruthy());
+    await vi.advanceTimersByTimeAsync(11_000);
+    vi.useRealTimers();
+    await waitFor(() => {
+      expect(screen.queryByText(/Carlos Motorista/i)).toBeNull();
+    });
+  });
+
+  it("7. Redirecionamento: redireciona para authorizeEndpoint com code_challenge_method=S256", async () => {
+    vi.mocked(authPkg.buildPkceAuthorizeUrl).mockResolvedValue({
+      url: "https://auth.example.com/auth?code_challenge_method=S256&state=st-r",
+      state: "st-r",
+      nonce: "nn-r",
+      codeVerifier: "cv-r",
+      redirectUri: "http://localhost:3001/",
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 60000,
+    });
+    const assignMock = vi.fn();
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", {
+      value: { ...originalLocation, origin: "http://localhost:3001", assign: assignMock },
+      writable: true,
+      configurable: true,
+    });
+
+    render(<DriverApp />);
+    fireEvent.click(screen.getByRole("button", { name: /Entrar com SSO|Keycloak/i }));
+
+    await waitFor(() => {
+      expect(assignMock).toHaveBeenCalledWith(expect.stringContaining("code_challenge_method=S256"));
+    });
+    Object.defineProperty(window, "location", { value: originalLocation, writable: true, configurable: true });
+  });
+
+  it("8. Proteção de rotas & Regressão: token residual ou falha em GET /me nunca abre área interna", async () => {
+    sessionStorage.setItem("vr_driver_token", "stale-invalid-token");
+    vi.mocked(authPkg.exchangePkceCodeForTokens).mockResolvedValue({
+      access_token: "drv-acc",
+      refresh_token: "drv-ref",
+      id_token: "drv-id",
+      expires_in: 300,
+      expectedNonce: "drv-nonce",
+    });
+    vi.mocked(authPkg.verifyIdTokenWithJwks).mockResolvedValue({ sub: "drv-1", nonce: "drv-nonce" });
+    mockGetMe.mockRejectedValue(new Error("User has no active organization membership"));
+
+    window.history.replaceState({}, "", "/?code=drv-code&state=drv-state");
+    render(<DriverApp />);
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Olá, Motorista/i)).toBeNull();
+      expect(sessionStorage.getItem("vr_driver_token")).toBeNull();
+      expect(screen.getByRole("button", { name: /Entrar com SSO|Keycloak/i })).toBeTruthy();
+    });
   });
 });

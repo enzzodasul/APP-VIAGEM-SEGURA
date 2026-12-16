@@ -49,7 +49,7 @@ export function DriverApp() {
     const [email, setEmail] = useState('')
     const [password, setPassword] = useState('')
     const [tokenInput, setTokenInput] = useState('')
-    const [authenticated, setAuthenticated] = useState(Boolean(driverToken))
+    const [authenticated, setAuthenticated] = useState(false)
     const [activeTab, setActiveTab] = useState<DriverPanelTab>('ENTREGA')
     const [section, setSection] = useState<
         'panels' | 'invites' | 'networks' | 'requests' | 'central'
@@ -84,8 +84,8 @@ export function DriverApp() {
                 window.history.replaceState({}, document.title, window.location.pathname)
                 const jwksUri = (import.meta.env.VITE_OIDC_JWKS_URI ?? '').trim()
                 const issuer = (import.meta.env.VITE_OIDC_ISSUER_URL ?? '').trim()
-                if (!tokens.id_token || !jwksUri || !issuer) {
-                    throw new Error('Configuração OIDC ou ID Token ausente para validação.')
+                if (!tokens.id_token || !tokens.expectedNonce || !jwksUri || !issuer) {
+                    throw new Error('Configuração OIDC, nonce ou ID Token ausente para validação.')
                 }
                 await verifyIdTokenWithJwks({
                     idToken: tokens.id_token,
@@ -266,18 +266,28 @@ export function DriverApp() {
         if (idToken) {
             idTokenRef.current = idToken
         }
-        const meData = await api.getMe()
-        setMe(meData)
-        const [res, active] = await Promise.all([
-            api.listDeliveries({ limit: 20 }),
-            loadActiveDelivery()
-        ])
-        setDeliveries(res.deliveries)
-        setSelected(active ?? res.deliveries[0] ?? null)
-        if (refreshToken) {
-            scheduleRefresh(refreshToken, expiresIn ?? 300)
+        try {
+            const meData = await api.getMe()
+            setMe(meData)
+            const [res, active] = await Promise.all([
+                api.listDeliveries({ limit: 20 }),
+                loadActiveDelivery()
+            ])
+            setDeliveries(res.deliveries)
+            setSelected(active ?? res.deliveries[0] ?? null)
+            if (refreshToken) {
+                scheduleRefresh(refreshToken, expiresIn ?? 300)
+            }
+            setAuthenticated(true)
+        } catch (err) {
+            setDriverToken(null)
+            idTokenRef.current = null
+            setMe(null)
+            setDeliveries([])
+            setSelected(null)
+            setAuthenticated(false)
+            throw err
         }
-        setAuthenticated(true)
     }
 
     async function handleLogin(e: FormEvent) {
@@ -339,7 +349,9 @@ export function DriverApp() {
         } catch (err) {
             clearRefreshTimer()
             refreshTokenRef.current = null
-            driverToken = null
+            setDriverToken(null)
+            setMe(null)
+            setAuthenticated(false)
             setError(err instanceof Error ? err.message : 'Falha na autenticação.')
         } finally {
             setLoading(false)
@@ -625,7 +637,7 @@ export function DriverApp() {
                                 clientId,
                                 redirectUri: `${window.location.origin}/`
                             })
-                            savePkceTransaction({ state: tx.state, nonce: tx.nonce, codeVerifier: tx.codeVerifier })
+                            savePkceTransaction(tx)
                             window.location.assign(tx.url)
                         }}
                         style={{
