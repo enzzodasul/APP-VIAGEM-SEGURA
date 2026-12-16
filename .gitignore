@@ -50,3 +50,8 @@ redis_data/
 
 # Pasta de extração temporária
 viagem-segura-foundation/
+
+.vercel
+.env*
+
+CREDENCIAIS-DE-TESTE.md
