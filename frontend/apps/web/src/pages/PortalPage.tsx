@@ -14,8 +14,19 @@ export function PortalPage() {
       );
       return;
     }
-    if (target.isExternal) {
-      window.location.href = target.href;
+    if (target.isExternal || /^https?:\/\//i.test(target.href)) {
+      if (typeof window !== "undefined") {
+        try {
+          const parsed = new URL(target.href);
+          if (parsed.origin === window.location.origin) {
+            navigate(`${parsed.pathname}${parsed.search}${parsed.hash}`);
+            return;
+          }
+        } catch {
+          // fallback to direct assignment
+        }
+        window.location.href = target.href;
+      }
     } else {
       navigate(target.href);
     }
