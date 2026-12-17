@@ -1,5 +1,17 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { exportJWK, generateKeyPair, SignJWT, createLocalJWKSet } from "jose";
+
+const { mockRemoteJwks } = vi.hoisted(() => ({
+  mockRemoteJwks: { current: null as unknown },
+}));
+
+vi.mock("jose", async () => {
+  const actual = await vi.importActual<typeof import("jose")>("jose");
+  return {
+    ...actual,
+    createRemoteJWKSet: () => mockRemoteJwks.current,
+  };
+});
 import {
   buildPkceAuthorizeUrl,
   buildSsoLogoutUrl,
@@ -9,6 +21,19 @@ import {
   savePkceTransaction,
   verifyIdTokenWithJwks,
 } from "../src/index";
+
+if (typeof globalThis.window === "undefined") {
+  const store = new Map<string, string>();
+  (globalThis as unknown as { window: unknown }).window = globalThis;
+  (globalThis as unknown as { sessionStorage: Storage }).sessionStorage = {
+    get length() { return store.size; },
+    clear: () => store.clear(),
+    getItem: (k: string) => store.get(k) ?? null,
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+    removeItem: (k: string) => { store.delete(k); },
+    setItem: (k: string, v: string) => { store.set(k, v); },
+  };
+}
 
 describe("PKCE & OIDC Security Negative Tests", () => {
   beforeEach(() => {
@@ -153,9 +178,7 @@ describe("PKCE & OIDC Security Negative Tests", () => {
     const jwk = await exportJWK(trustedPub);
     jwk.kid = "key-1";
     jwk.alg = "RS256";
-    vi.spyOn(globalThis, "fetch").mockImplementation(() =>
-      Promise.resolve(new Response(JSON.stringify({ keys: [jwk] }), { status: 200, headers: { "Content-Type": "application/json" } })),
-    );
+    mockRemoteJwks.current = createLocalJWKSet({ keys: [jwk] });
     const badJwt = await new SignJWT({ nonce: "nonce-123" })
       .setProtectedHeader({ alg: "RS256", kid: "key-1" })
       .setIssuer("https://auth.example.com/realms/prod")
@@ -179,9 +202,7 @@ describe("PKCE & OIDC Security Negative Tests", () => {
     const jwk = await exportJWK(publicKey);
     jwk.kid = "key-2";
     jwk.alg = "RS256";
-    vi.spyOn(globalThis, "fetch").mockImplementation(() =>
-      Promise.resolve(new Response(JSON.stringify({ keys: [jwk] }), { status: 200, headers: { "Content-Type": "application/json" } })),
-    );
+    mockRemoteJwks.current = createLocalJWKSet({ keys: [jwk] });
     const jwt = await new SignJWT({ nonce: "nonce-123" })
       .setProtectedHeader({ alg: "RS256", kid: "key-2" })
       .setIssuer("https://auth.example.com/realms/prod")
@@ -205,9 +226,7 @@ describe("PKCE & OIDC Security Negative Tests", () => {
     const jwk = await exportJWK(publicKey);
     jwk.kid = "key-3";
     jwk.alg = "RS256";
-    vi.spyOn(globalThis, "fetch").mockImplementation(() =>
-      Promise.resolve(new Response(JSON.stringify({ keys: [jwk] }), { status: 200, headers: { "Content-Type": "application/json" } })),
-    );
+    mockRemoteJwks.current = createLocalJWKSet({ keys: [jwk] });
     const jwt = await new SignJWT({ nonce: "wrong-nonce" })
       .setProtectedHeader({ alg: "RS256", kid: "key-3" })
       .setIssuer("https://auth.example.com/realms/prod")

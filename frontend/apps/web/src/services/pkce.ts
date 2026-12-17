@@ -1,0 +1,112 @@
+export function generateRandomString(length = 64): string {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => chars[b % chars.length]).join("");
+}
+
+export async function generateCodeChallenge(verifier: string): Promise<string> {
+  const data = new TextEncoder().encode(verifier);
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return btoa(String.fromCharCode(...new Uint8Array(digest)))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+export async function buildPkceAuthorizeUrl(params: {
+  authorizeEndpoint: string;
+  clientId: string;
+  redirectUri: string;
+  scope?: string;
+}): Promise<{ url: string; state: string; nonce: string; codeVerifier: string }> {
+  const state = generateRandomString(32);
+  const nonce = generateRandomString(32);
+  const codeVerifier = generateRandomString(64);
+  const codeChallenge = await generateCodeChallenge(codeVerifier);
+
+  const url = new URL(params.authorizeEndpoint);
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("client_id", params.clientId);
+  url.searchParams.set("redirect_uri", params.redirectUri);
+  url.searchParams.set("scope", params.scope ?? "openid profile email");
+  url.searchParams.set("state", state);
+  url.searchParams.set("nonce", nonce);
+  url.searchParams.set("code_challenge", codeChallenge);
+  url.searchParams.set("code_challenge_method", "S256");
+
+  return { url: url.toString(), state, nonce, codeVerifier };
+}
+
+const PKCE_STORAGE_KEY = "vg_pkce_tx";
+
+export function savePkceTransaction(tx: { state: string; nonce: string; codeVerifier: string }): void {
+  if (typeof window !== "undefined") {
+    sessionStorage.setItem(PKCE_STORAGE_KEY, JSON.stringify(tx));
+  }
+}
+
+export function consumePkceTransaction(): { state: string; nonce: string; codeVerifier: string } | null {
+  if (typeof window === "undefined") return null;
+  const raw = sessionStorage.getItem(PKCE_STORAGE_KEY);
+  sessionStorage.removeItem(PKCE_STORAGE_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as { state: string; nonce: string; codeVerifier: string };
+  } catch {
+    return null;
+  }
+}
+
+export async function exchangePkceCodeForTokens(params: {
+  tokenEndpoint: string;
+  clientId: string;
+  redirectUri: string;
+  code: string;
+  returnedState: string;
+}): Promise<{ access_token: string; refresh_token?: string; id_token?: string; expires_in?: number }> {
+  const tx = consumePkceTransaction();
+  if (!tx || tx.state !== params.returnedState) {
+    throw new Error("Estado OIDC inválido ou expirado.");
+  }
+  const res = await fetch(params.tokenEndpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: params.clientId,
+      redirect_uri: params.redirectUri,
+      code: params.code,
+      code_verifier: tx.codeVerifier,
+    }).toString(),
+  });
+  const data = (await res.json()) as {
+    access_token?: string;
+    refresh_token?: string;
+    id_token?: string;
+    expires_in?: number;
+    error_description?: string;
+  };
+  if (!res.ok || typeof data.access_token !== "string") {
+    throw new Error(data.error_description ?? "Falha ao trocar código OIDC por tokens.");
+  }
+  return {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token,
+    id_token: data.id_token,
+    expires_in: data.expires_in,
+  };
+}
+
+export function buildSsoLogoutUrl(params: {
+  endSessionEndpoint: string;
+  postLogoutRedirectUri: string;
+  idTokenHint?: string;
+}): string {
+  const url = new URL(params.endSessionEndpoint);
+  url.searchParams.set("post_logout_redirect_uri", params.postLogoutRedirectUri);
+  if (params.idTokenHint) {
+    url.searchParams.set("id_token_hint", params.idTokenHint);
+  }
+  return url.toString();
+}

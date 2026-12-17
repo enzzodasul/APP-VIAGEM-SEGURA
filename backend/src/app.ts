@@ -105,13 +105,29 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     if (!request.user || !request.org) {
       return reply.code(401).send({ error: "UNAUTHORIZED", message: "Missing authentication context" });
     }
+    const [dbUser, orgRecord] = await Promise.all([
+      app.prisma.user.findUnique({
+        where: { oidcSubject: request.user.sub },
+        select: { fullName: true },
+      }),
+      app.prisma.organization?.findUnique
+        ? app.prisma.organization.findUnique({
+            where: { id: request.org.id },
+            select: { name: true },
+          })
+        : Promise.resolve(null),
+    ]);
     return reply.code(200).send({
       user: {
         sub: request.user.sub,
+        name: dbUser?.fullName ?? null,
         email: request.user.email ?? null,
         emailVerified: request.user.email_verified ?? false,
       },
-      org: request.org,
+      org: {
+        ...request.org,
+        name: orgRecord?.name ?? null,
+      },
     });
   });
 
