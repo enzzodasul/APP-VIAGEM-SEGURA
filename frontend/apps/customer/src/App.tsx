@@ -71,8 +71,11 @@ export function CustomerApp() {
     })
       .then(async (tokens) => {
         window.history.replaceState({}, document.title, window.location.pathname);
-        const jwksUri = (import.meta.env.VITE_OIDC_JWKS_URI ?? "").trim();
         const issuer = (import.meta.env.VITE_OIDC_ISSUER_URL ?? "").trim();
+        const jwksUri = (
+          import.meta.env.VITE_OIDC_JWKS_URI ??
+          (issuer ? `${issuer.replace(/\/$/, "")}/protocol/openid-connect/certs` : "")
+        ).trim();
         if (!tokens.id_token || !tokens.expectedNonce || !jwksUri || !issuer) {
           throw new Error("Configuração OIDC, nonce ou ID Token ausente para validação.");
         }
