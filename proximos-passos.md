@@ -114,3 +114,14 @@ npm run build --workspaces --if-present
 - **Customer (`frontend/apps/customer/src/App.tsx`):**
   - Aba `Acompanhar` (`track`) recarrega `api.listDeliveries({ limit: 20 })` ao ser aberta, corrigindo o falso vazio `"Nenhuma entrega encontrada para sua conta"` após aceite do motorista.
 - **Validações:** `npm run typecheck` (7 workspaces, exit 0) e `npm run build --workspace=frontend/apps/driver` (exit 0).
+
+
+---
+
+## Fechamento Técnico — OIDC + PKCE, Segurança de Produção e Deployments (18/12/2026)
+
+- **Keycloak (`viagem-rastreada-prod`)**: 3 clientes públicos independentes configurados (`viagem-rastreada-web`, `viagem-rastreada-driver`, `viagem-rastreada-customer`) com `Standard Flow: ON` e `PKCE S256` obrigatório.
+- **Hardening de Produção (`fc2c5aa`)**: aba manual `Token JWT` ocultada em builds de produção (`!import.meta.env.PROD`) nos 3 aplicativos (`web`, `driver`, `customer`).
+- **Portal WEB (`c80360c`)**: `PortalPage.tsx` corrigido para tratar URLs absolutas sem gerar 404.
+- **Validações**: `npm test` (111/111), `pkce.security.test.ts` (11/11), 24 testes DOM (24/24), `npm run typecheck` (8/8 workspaces) e 4 builds aprovados.
+- **Rollback**: restaurar deployment anterior na Vercel/Railway ou `git revert <hash>` sem alterações destrutivas em bancos/volumes.
