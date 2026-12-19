@@ -533,40 +533,42 @@ export function DriverApp() {
                     Viagem Rastreada Entregador
                 </h1>
                 <p style={{ margin: '0 0 12px', fontSize: 13, color: '#64748b' }}>
-                    Autentique-se com sua conta OIDC ou token Bearer.
+                    Acesse sua conta de motorista do Viagem Rastreada.
                 </p>
-                <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-                    <button
-                        type="button"
-                        onClick={() => setMode('credentials')}
-                        style={{
-                            flex: 1,
-                            padding: 8,
-                            borderRadius: 6,
-                            border: '1px solid #cbd5e1',
-                            background: mode === 'credentials' ? '#0284c7' : '#f8fafc',
-                            color: mode === 'credentials' ? '#fff' : '#475569',
-                            fontWeight: 600
-                        }}
-                    >
-                        E-mail e Senha
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setMode('token')}
-                        style={{
-                            flex: 1,
-                            padding: 8,
-                            borderRadius: 6,
-                            border: '1px solid #cbd5e1',
-                            background: mode === 'token' ? '#0284c7' : '#f8fafc',
-                            color: mode === 'token' ? '#fff' : '#475569',
-                            fontWeight: 600
-                        }}
-                    >
-                        Token JWT
-                    </button>
-                </div>
+                {!import.meta.env.PROD && (
+                    <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+                        <button
+                            type="button"
+                            onClick={() => setMode('credentials')}
+                            style={{
+                                flex: 1,
+                                padding: 8,
+                                borderRadius: 6,
+                                border: '1px solid #cbd5e1',
+                                background: mode === 'credentials' ? '#0284c7' : '#f8fafc',
+                                color: mode === 'credentials' ? '#fff' : '#475569',
+                                fontWeight: 600
+                            }}
+                        >
+                            E-mail e Senha
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setMode('token')}
+                            style={{
+                                flex: 1,
+                                padding: 8,
+                                borderRadius: 6,
+                                border: '1px solid #cbd5e1',
+                                background: mode === 'token' ? '#0284c7' : '#f8fafc',
+                                color: mode === 'token' ? '#fff' : '#475569',
+                                fontWeight: 600
+                            }}
+                        >
+                            Token JWT
+                        </button>
+                    </div>
+                )}
                 <form
                     onSubmit={handleLogin}
                     style={{ display: 'grid', gap: 12 }}

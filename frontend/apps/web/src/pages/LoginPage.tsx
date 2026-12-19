@@ -314,43 +314,45 @@ export function LoginPage() {
                         Acessar Painel
                     </h2>
                     <p style={{ margin: '0 0 18px', fontSize: 14, color: '#64748b' }}>
-                        Autentique-se com seu provedor OIDC (Keycloak) ou informe um Bearer JWT.
+                        Acesse com sua conta corporativa do Viagem Rastreada.
                     </p>
 
-                    <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
-                        <button
-                            type="button"
-                            onClick={() => setMode('credentials')}
-                            style={{
-                                flex: 1,
-                                padding: '8px 12px',
-                                borderRadius: 6,
-                                border: '1px solid #cbd5e1',
-                                background: mode === 'credentials' ? '#0284c7' : '#f8fafc',
-                                color: mode === 'credentials' ? '#ffffff' : '#475569',
-                                fontWeight: 600,
-                                cursor: 'pointer'
-                            }}
-                        >
-                            E-mail e Senha
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setMode('token')}
-                            style={{
-                                flex: 1,
-                                padding: '8px 12px',
-                                borderRadius: 6,
-                                border: '1px solid #cbd5e1',
-                                background: mode === 'token' ? '#0284c7' : '#f8fafc',
-                                color: mode === 'token' ? '#ffffff' : '#475569',
-                                fontWeight: 600,
-                                cursor: 'pointer'
-                            }}
-                        >
-                            Token JWT
-                        </button>
-                    </div>
+                    {!import.meta.env.PROD && (
+                        <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
+                            <button
+                                type="button"
+                                onClick={() => setMode('credentials')}
+                                style={{
+                                    flex: 1,
+                                    padding: '8px 12px',
+                                    borderRadius: 6,
+                                    border: '1px solid #cbd5e1',
+                                    background: mode === 'credentials' ? '#0284c7' : '#f8fafc',
+                                    color: mode === 'credentials' ? '#ffffff' : '#475569',
+                                    fontWeight: 600,
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                E-mail e Senha
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setMode('token')}
+                                style={{
+                                    flex: 1,
+                                    padding: '8px 12px',
+                                    borderRadius: 6,
+                                    border: '1px solid #cbd5e1',
+                                    background: mode === 'token' ? '#0284c7' : '#f8fafc',
+                                    color: mode === 'token' ? '#ffffff' : '#475569',
+                                    fontWeight: 600,
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                Token JWT
+                            </button>
+                        </div>
+                    )}
 
                     {mode === 'credentials' ? (
                         <form onSubmit={handleCredentialsSubmit}>
