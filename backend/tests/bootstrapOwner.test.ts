@@ -16,21 +16,30 @@ describe('POST /onboarding/bootstrap-owner', () => {
 
     it('rejeita quando BOOTSTRAP_OWNER_SECRET não está configurado (503)', async () => {
         delete process.env.BOOTSTRAP_OWNER_SECRET
-        const app = await buildApp({ enablePrisma: false, enableRedis: false })
+        const app = await buildApp({
+            enablePrisma: false,
+            enableRedis: false,
+            verifyIdToken: async () => ({ sub: 'kc-sub-1', email: 'owner@empresa.com' })
+        })
         const res = await app.inject({
             method: 'POST',
             url: '/onboarding/bootstrap-owner',
+            headers: { authorization: 'Bearer valid-jwt' },
             payload: { organizationName: 'Empresa', organizationSlug: 'empresa' }
         })
         assert.equal(res.statusCode, 503)
     })
 
     it('rejeita quando x-bootstrap-secret está ausente ou inválido (403)', async () => {
-        const app = await buildApp({ enablePrisma: false, enableRedis: false })
+        const app = await buildApp({
+            enablePrisma: false,
+            enableRedis: false,
+            verifyIdToken: async () => ({ sub: 'kc-sub-1', email: 'owner@empresa.com' })
+        })
         const res = await app.inject({
             method: 'POST',
             url: '/onboarding/bootstrap-owner',
-            headers: { 'x-bootstrap-secret': 'wrong-secret' },
+            headers: { authorization: 'Bearer valid-jwt', 'x-bootstrap-secret': 'wrong-secret' },
             payload: { organizationName: 'Empresa', organizationSlug: 'empresa' }
         })
         assert.equal(res.statusCode, 403)
