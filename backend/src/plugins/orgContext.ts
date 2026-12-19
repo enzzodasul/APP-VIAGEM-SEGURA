@@ -9,7 +9,7 @@ const orgContextPluginAsync: FastifyPluginAsync = async (fastify) => {
     fastify.addHook('preHandler', async (request, reply) => {
         const authUser = (request as any).user
 
-        if (!authUser?.sub) {
+        if (!authUser?.sub || request.url === '/onboarding/bootstrap-owner') {
             return
         }
 
