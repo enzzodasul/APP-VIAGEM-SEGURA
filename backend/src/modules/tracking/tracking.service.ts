@@ -124,8 +124,11 @@ export async function startTrackingSession(
       );
     }
 
+    const resolvedActorId = actorUserId.startsWith("own:")
+      ? (await tx.user.findUnique({ where: { oidcSubject: actorUserId }, select: { id: true } }))?.id ?? actorUserId
+      : actorUserId;
     const driverProfile = await tx.driverProfile.findUnique({
-      where: { userId_organizationId: { userId: actorUserId, organizationId } },
+      where: { userId_organizationId: { userId: resolvedActorId, organizationId } },
       select: { id: true, isApproved: true },
     });
 
@@ -272,8 +275,11 @@ export async function recordLocationSample(
       );
     }
 
+    const resolvedActorId = actorUserId.startsWith("own:")
+      ? (await tx.user.findUnique({ where: { oidcSubject: actorUserId }, select: { id: true } }))?.id ?? actorUserId
+      : actorUserId;
     const driverProfile = await tx.driverProfile.findUnique({
-      where: { userId_organizationId: { userId: actorUserId, organizationId } },
+      where: { userId_organizationId: { userId: resolvedActorId, organizationId } },
       select: { id: true, isApproved: true },
     });
 

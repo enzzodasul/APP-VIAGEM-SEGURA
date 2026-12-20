@@ -87,20 +87,28 @@ async function main() {
       })
     : { status: 0, json: null };
 
-  // Transition delivery to DISPATCHED -> IN_TRANSIT before starting GPS
+  // Transition delivery: CREATED -> READY -> DISPATCHED -> IN_TRANSIT
+  const tReady = delId
+    ? await req(`/delivery/${delId}/transition`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${tokOwnerA}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ targetStatus: "READY" }),
+      })
+    : { status: 0, json: null };
+
   const tDisp = delId
     ? await req(`/delivery/${delId}/transition`, {
         method: "POST",
         headers: { Authorization: `Bearer ${tokOwnerA}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ toStatus: "DISPATCHED" }),
+        body: JSON.stringify({ targetStatus: "DISPATCHED" }),
       })
-    : { status: 0 };
+    : { status: 0, json: null };
 
   const tTransit = delId
     ? await req(`/delivery/${delId}/transition`, {
         method: "POST",
         headers: { Authorization: `Bearer ${tokDriverA}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ toStatus: "IN_TRANSIT" }),
+        body: JSON.stringify({ targetStatus: "IN_TRANSIT" }),
       })
     : { status: 0 };
 
@@ -156,7 +164,12 @@ async function main() {
         crossOrgReadStatus: crossOrgRead.status,
         assignStatus: assignRes.status,
         assignErr: assignRes.status >= 400 ? assignRes.json : undefined,
+        tDispStatus: tDisp.status,
+        tDispErr: tDisp.status >= 400 ? tDisp.json : undefined,
+        tTransitStatus: tTransit.status,
+        tTransitErr: tTransit.status >= 400 ? tTransit.json : undefined,
         startGpsStatus: startGps.status,
+        startGpsErr: startGps.status >= 400 ? startGps.json : undefined,
         sessionId,
         sendLocStatus: sendLoc.status,
         custTrackStatus: custTrack.status,

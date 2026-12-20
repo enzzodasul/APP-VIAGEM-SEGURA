@@ -211,11 +211,15 @@ export async function transitionDeliveryStatus(
     }
 
     // If a DRIVER is performing the transition, verify they are actively assigned to this delivery
+    const resolvedActorId = actorUserId.startsWith("own:")
+      ? (await tx.user.findUnique({ where: { oidcSubject: actorUserId }, select: { id: true } }))?.id ?? actorUserId
+      : actorUserId;
+
     if (actorRole === MembershipRole.DRIVER) {
       const driverProfile = await tx.driverProfile.findUnique({
         where: {
           userId_organizationId: {
-            userId: actorUserId,
+            userId: resolvedActorId,
             organizationId,
           },
         },
