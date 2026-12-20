@@ -54,12 +54,12 @@ export function DriverCommercialNetworksPanel({ getToken }: { getToken: () => st
             const invData = await invRes.json()
             const netData = await netRes.json()
             const persData = persRes.ok ? await persRes.json().catch(() => ({ requests: [] })) : { requests: [] }
+            setPersonalRequests(persData.requests ?? [])
             if (!invRes.ok)
                 throw new Error(invData.message ?? 'Erro ao carregar convites comerciais.')
             if (!netRes.ok) throw new Error(netData.message ?? 'Erro ao carregar redes comerciais.')
             setInvites(invData.invites ?? [])
             setNetworks(netData.networks ?? [])
-            setPersonalRequests(persData.requests ?? [])
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Falha ao carregar redes comerciais.')
         } finally {

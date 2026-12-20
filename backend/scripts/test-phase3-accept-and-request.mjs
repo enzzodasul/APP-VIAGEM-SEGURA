@@ -31,13 +31,21 @@ async function main() {
   ]);
 
   // 1. DRIVER: open Redes tab and accept pending connection
+  let receivedStatus = null;
+  let receivedBody = null;
+  drvPage.on("response", async (r) => {
+    if (r.url().includes("/driver-network/requests/received")) {
+      receivedStatus = r.status();
+      receivedBody = await r.json().catch(() => null);
+    }
+  });
   await drvPage.click('button:has-text("Redes")');
-  await drvPage.waitForTimeout(600);
+  await drvPage.waitForTimeout(800);
   await drvPage.screenshot({ path: path.join(SCREENSHOT_DIR, "accept-driver-before.png") });
 
   let acceptStatus = null;
   let acceptBody = null;
-  const acceptBtn = await drvPage.$('button:has-text("Aceitar")');
+  const acceptBtn = await drvPage.waitForSelector('button:has-text("Aceitar")', { timeout: 5000 }).catch(() => null);
   if (acceptBtn) {
     const [accRes] = await Promise.all([
       drvPage.waitForResponse((r) => r.url().includes("/accept") && r.request().method() === "POST"),
@@ -82,6 +90,8 @@ async function main() {
   console.log(
     JSON.stringify(
       {
+        receivedStatus,
+        receivedBody,
         acceptStatus,
         acceptBody,
         hasDriverInCustomer: custTextBefore.includes("Driver Org A"),
