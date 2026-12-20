@@ -11,17 +11,34 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import fp from "fastify-plugin";
 import { verifyIdToken as realVerifyIdToken, extractUserClaims } from "./oidc.js";
+import { verifyOwnAccessToken } from "../modules/auth/ownAuth.service.js";
 
 const authPluginAsync: FastifyPluginAsync = async (fastify) => {
   // If no verifier was injected by the caller (e.g. test harness),
-  // decorate with the real OIDC implementation.
+  // decorate with own-auth HS256 verifier + OIDC fallback.
   if (!fastify.hasDecorator("verifyIdToken")) {
-    fastify.decorate("verifyIdToken", realVerifyIdToken);
+    fastify.decorate("verifyIdToken", async (token: string) => {
+      try {
+        return await verifyOwnAccessToken(token);
+      } catch {
+        return realVerifyIdToken(token);
+      }
+    });
   }
 
   fastify.addHook("onRequest", async (request: FastifyRequest, reply) => {
     // Public routes bypass auth
-    const publicPrefixes = ["/health", "/public/"];
+    const publicPrefixes = [
+      "/health",
+      "/public/",
+      "/auth/register",
+      "/auth/login",
+      "/auth/refresh",
+      "/auth/logout",
+      "/auth/forgot-password",
+      "/auth/reset-password",
+      "/auth/verify-email",
+    ];
     if (publicPrefixes.some((p) => request.raw.url?.startsWith(p))) {
       return;
     }

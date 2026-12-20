@@ -247,6 +247,26 @@ export function CustomerApp() {
     setError(null);
     try {
       if (mode === "credentials") {
+        const authMode = (import.meta.env.VITE_AUTH_MODE ?? "own").trim().toLowerCase();
+        if (authMode !== "oidc") {
+          const apiBase = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
+          const res = await fetch(`${apiBase}/auth/login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: email.trim(), password }),
+          });
+          const data = (await res.json().catch(() => ({}))) as {
+            accessToken?: string;
+            refreshToken?: string;
+            expiresIn?: number;
+            message?: string;
+          };
+          if (!res.ok || typeof data.accessToken !== "string") {
+            throw new Error(data.message ?? "E-mail ou senha incorretos.");
+          }
+          await completeLogin(data.accessToken, data.refreshToken, data.expiresIn);
+          return;
+        }
         const tokenEndpoint = (import.meta.env.VITE_OIDC_TOKEN_URL ?? "/oidc/token").trim();
         const clientId = (import.meta.env.VITE_OIDC_CLIENT_ID ?? "").trim();
         if (!clientId) {
@@ -361,7 +381,27 @@ export function CustomerApp() {
           <button
             type="button"
             onClick={async () => {
-              const tokenEndpoint = (import.meta.env.VITE_OIDC_TOKEN_URL ?? "/oidc/token").trim();
+              const authMode = (import.meta.env.VITE_AUTH_MODE ?? "own").trim().toLowerCase();
+        if (authMode !== "oidc") {
+          const apiBase = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
+          const res = await fetch(`${apiBase}/auth/login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: email.trim(), password }),
+          });
+          const data = (await res.json().catch(() => ({}))) as {
+            accessToken?: string;
+            refreshToken?: string;
+            expiresIn?: number;
+            message?: string;
+          };
+          if (!res.ok || typeof data.accessToken !== "string") {
+            throw new Error(data.message ?? "E-mail ou senha incorretos.");
+          }
+          await completeLogin(data.accessToken, data.refreshToken, data.expiresIn);
+          return;
+        }
+        const tokenEndpoint = (import.meta.env.VITE_OIDC_TOKEN_URL ?? "/oidc/token").trim();
               const clientId = (import.meta.env.VITE_OIDC_CLIENT_ID ?? "").trim();
               if (!tokenEndpoint || !clientId) {
                 setError("Configuração OIDC obrigatória ausente para login SSO.");

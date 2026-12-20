@@ -19,6 +19,7 @@ import { serviceRequestsRoutes } from "./modules/service-requests/service-reques
 import { usersRoutes } from "./modules/users/users.routes.js";
 import { publicRegisterRoutes } from "./modules/public/publicRegister.routes.js";
 import { bootstrapOwnerRoutes } from "./modules/onboarding/bootstrapOwner.routes.js";
+import { ownAuthRoutes } from "./modules/auth/ownAuth.routes.js";
 import { aclPlugin } from "./plugins/acl.js";
 
 export interface BuildAppOptions extends FastifyServerOptions {
@@ -100,6 +101,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(serviceRequestsRoutes, { prefix: "/service-requests" });
   await app.register(usersRoutes, { prefix: "/users" });
   await app.register(publicRegisterRoutes, { prefix: "/public" });
+  await app.register(ownAuthRoutes, { prefix: "/auth" });
   await app.register(bootstrapOwnerRoutes);
 
   // Authenticated session context endpoint
