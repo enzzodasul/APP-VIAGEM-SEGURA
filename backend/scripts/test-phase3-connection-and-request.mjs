@@ -57,10 +57,22 @@ async function main() {
         custPage.click('button[type="submit"]'),
       ]);
       await custPage.waitForTimeout(400);
-      const confirmBtn = await custPage.$('button[type="button"]:has-text("Conectar"), button[type="button"]:has-text("Aceitar")');
+      const confirmBtn = await custPage.$('button[type="button"]:has-text("Solicitar Conexão")');
       if (confirmBtn) {
-        await confirmBtn.click();
-        await custPage.waitForTimeout(800);
+        await Promise.all([
+          custPage.waitForResponse((r) => r.url().includes("/driver-network/connections") && r.request().method() === "POST"),
+          confirmBtn.click(),
+        ]);
+        await custPage.waitForTimeout(500);
+
+        // DRIVER accepts pending connection in Redes or Convites
+        await drvPage.click('button:has-text("Redes")');
+        await drvPage.waitForTimeout(600);
+        const acceptBtn = await drvPage.$('button:has-text("Aceitar")');
+        if (acceptBtn) {
+          await acceptBtn.click();
+          await drvPage.waitForTimeout(800);
+        }
       }
     }
   }
