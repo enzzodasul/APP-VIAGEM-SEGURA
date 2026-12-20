@@ -5,8 +5,8 @@ ALTER TABLE "User"
 
 -- CreateTable: AuthSession
 CREATE TABLE IF NOT EXISTS "AuthSession" (
-  "id" TEXT NOT NULL,
-  "userId" TEXT NOT NULL,
+  "id" UUID NOT NULL,
+  "userId" UUID NOT NULL,
   "refreshTokenHash" TEXT NOT NULL,
   "expiresAt" TIMESTAMP(3) NOT NULL,
   "revokedAt" TIMESTAMP(3),
@@ -18,8 +18,8 @@ CREATE TABLE IF NOT EXISTS "AuthSession" (
 
 -- CreateTable: AuthToken
 CREATE TABLE IF NOT EXISTS "AuthToken" (
-  "id" TEXT NOT NULL,
-  "userId" TEXT NOT NULL,
+  "id" UUID NOT NULL,
+  "userId" UUID NOT NULL,
   "type" TEXT NOT NULL,
   "tokenHash" TEXT NOT NULL,
   "expiresAt" TIMESTAMP(3) NOT NULL,
