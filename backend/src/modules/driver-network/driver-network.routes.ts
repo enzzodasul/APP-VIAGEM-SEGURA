@@ -177,7 +177,6 @@ export const driverNetworkRoutes: FastifyPluginAsync = async (fastify) => {
 
     const requests = await fastify.prisma.driverConnection.findMany({
       where: { driverProfileId: profile.id, status: ConnectionStatus.PENDING },
-      include: { customer: { select: { id: true, fullName: true, email: true } } },
       take: 50,
     });
     return reply.code(200).send({ requests });
