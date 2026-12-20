@@ -70,17 +70,18 @@ export const driverNetworkRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.code(404).send({ error: "DRIVER_NOT_FOUND", message: "Perfil público de motorista não encontrado." });
       }
 
+      const actorUserId = (request.org as { userId?: string } | undefined)?.userId ?? user.sub;
       const existing = await fastify.prisma.driverConnection.findUnique({
         where: {
           customerUserId_driverProfileId: {
-            customerUserId: user.sub,
+            customerUserId: actorUserId,
             driverProfileId: driverProfile.id,
           },
         },
       });
 
       validateNewConnectionRequest({
-        customerUserId: user.sub,
+        customerUserId: actorUserId,
         driverUserId: driverProfile.userId,
         isPublicProfile: driverProfile.isPublicProfile,
         existing,
@@ -91,17 +92,17 @@ export const driverNetworkRoutes: FastifyPluginAsync = async (fastify) => {
             where: { id: existing.id },
             data: {
               status: ConnectionStatus.PENDING,
-              requestedById: user.sub,
+              requestedById: actorUserId,
               respondedAt: null,
               disconnectedAt: null,
             },
           })
         : await fastify.prisma.driverConnection.create({
             data: {
-              customerUserId: user.sub,
+              customerUserId: actorUserId,
               driverProfileId: driverProfile.id,
               status: ConnectionStatus.PENDING,
-              requestedById: user.sub,
+              requestedById: actorUserId,
             },
           });
 
