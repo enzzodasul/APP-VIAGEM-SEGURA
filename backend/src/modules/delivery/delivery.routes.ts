@@ -50,6 +50,12 @@ function handleDomainError(err: unknown, reply: FastifyReply) {
   throw err;
 }
 
+async function resolveDbUserId(prisma: any, sub: string): Promise<string> {
+  if (!sub.startsWith("own:")) return sub;
+  const u = await prisma.user.findUnique({ where: { oidcSubject: sub }, select: { id: true } });
+  return u?.id ?? sub;
+}
+
 export const deliveryRoutes: FastifyPluginAsync = async (fastify) => {
   // ---------- DRIVER ACTIVE DELIVERY (GET /driver/active) ----------
   fastify.get(
@@ -61,8 +67,9 @@ export const deliveryRoutes: FastifyPluginAsync = async (fastify) => {
       if (!org || !user) {
         return reply.code(401).send({ error: "UNAUTHORIZED", message: "Missing auth or org context" });
       }
+      const resolvedUserId = await resolveDbUserId(fastify.prisma, user.sub);
       const driverProfile = await fastify.prisma.driverProfile.findUnique({
-        where: { userId_organizationId: { userId: user.sub, organizationId: org.id } },
+        where: { userId_organizationId: { userId: resolvedUserId, organizationId: org.id } },
         select: { id: true },
       });
       if (!driverProfile) {
@@ -161,8 +168,9 @@ export const deliveryRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       if (org.role === MembershipRole.CUSTOMER && fastify.prisma.customerProfile) {
+        const resolvedUserId = await resolveDbUserId(fastify.prisma, user.sub);
         const customerProfile = await fastify.prisma.customerProfile.findUnique({
-          where: { userId_organizationId: { userId: user.sub, organizationId: org.id } },
+          where: { userId_organizationId: { userId: resolvedUserId, organizationId: org.id } },
           select: { id: true },
         });
         if (!customerProfile) {
@@ -397,8 +405,9 @@ export const deliveryRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       if (org.role === MembershipRole.CUSTOMER && fastify.prisma.customerProfile) {
+        const resolvedUserId = await resolveDbUserId(fastify.prisma, user.sub);
         const customerProfile = await fastify.prisma.customerProfile.findUnique({
-          where: { userId_organizationId: { userId: user.sub, organizationId: org.id } },
+          where: { userId_organizationId: { userId: resolvedUserId, organizationId: org.id } },
           select: { id: true },
         });
         if (!customerProfile || customerProfile.id !== delivery.customerId) {
@@ -470,8 +479,9 @@ export const deliveryRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       if (org.role === MembershipRole.CUSTOMER && fastify.prisma.customerProfile) {
+        const resolvedUserId = await resolveDbUserId(fastify.prisma, user.sub);
         const customerProfile = await fastify.prisma.customerProfile.findUnique({
-          where: { userId_organizationId: { userId: user.sub, organizationId: org.id } },
+          where: { userId_organizationId: { userId: resolvedUserId, organizationId: org.id } },
           select: { id: true },
         });
         if (!customerProfile || customerProfile.id !== delivery.customerId) {
