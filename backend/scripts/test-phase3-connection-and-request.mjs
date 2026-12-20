@@ -41,7 +41,7 @@ async function main() {
       genBtn.click(),
     ]);
     const json = await res.json().catch(() => ({}));
-    inviteCode = json?.invite?.code ?? json?.code ?? null;
+    inviteCode = json?.invite?.inviteCode ?? json?.invite?.code ?? null;
   }
   await drvPage.screenshot({ path: path.join(SCREENSHOT_DIR, "conn-driver-invite.png") });
 
@@ -49,12 +49,17 @@ async function main() {
   await custPage.click('button:has-text("Conectar")');
   await custPage.waitForTimeout(400);
   if (inviteCode) {
-    const codeInput = await custPage.$('input[type="text"], input:not([type])');
+    const codeInput = await custPage.$('input[placeholder*="INV-"]');
     if (codeInput) {
       await codeInput.fill(inviteCode);
-      const connectBtn = await custPage.$('button:has-text("Conectar"), button:has-text("Aceitar")');
-      if (connectBtn) {
-        await connectBtn.click();
+      await Promise.all([
+        custPage.waitForResponse((r) => r.url().includes("/driver-invites/resolve")),
+        custPage.click('button[type="submit"]'),
+      ]);
+      await custPage.waitForTimeout(400);
+      const confirmBtn = await custPage.$('button[type="button"]:has-text("Conectar"), button[type="button"]:has-text("Aceitar")');
+      if (confirmBtn) {
+        await confirmBtn.click();
         await custPage.waitForTimeout(800);
       }
     }
