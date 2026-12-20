@@ -5,6 +5,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5174,
+    allowedHosts: [".ngrok-free.dev"],
     proxy: {
       "/auth": "http://localhost:4000",
       "/me": "http://localhost:4000",
