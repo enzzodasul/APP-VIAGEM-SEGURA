@@ -87,15 +87,32 @@ async function main() {
       })
     : { status: 0, json: null };
 
+  // Transition delivery to DISPATCHED -> IN_TRANSIT before starting GPS
+  const tDisp = delId
+    ? await req(`/delivery/${delId}/transition`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${tokOwnerA}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ toStatus: "DISPATCHED" }),
+      })
+    : { status: 0 };
+
+  const tTransit = delId
+    ? await req(`/delivery/${delId}/transition`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${tokDriverA}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ toStatus: "IN_TRANSIT" }),
+      })
+    : { status: 0 };
+
   // Driver A starts GPS session
   const startGps = delId
-    ? await req("/tracking/sessions", {
+    ? await req(`/tracking/deliveries/${delId}/start`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${tokDriverA}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ deliveryId: delId }),
+        body: "{}",
       })
     : { status: 0, json: null };
 
