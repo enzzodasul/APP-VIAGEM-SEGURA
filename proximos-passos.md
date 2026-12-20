@@ -10,7 +10,10 @@
 - **Licença**: O repositório não possui arquivo `LICENSE` definido.
 
 ## 3. Última Etapa Concluída
-- **Fase 0 da Versão 1.5.0**: Auditoria completa do repositório, atualização do `README.md`, `package.json`, criação deste documento operacional `proximos-passos.md` e registro da arquitetura do módulo `driver-network`.
+- **Fase 2 Local (Autenticação Própria, Socket.IO, GPS e Entrega Completa)**:
+  - Autenticação própria (`/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/verify-email`) validada contra PostgreSQL local (`localhost:5435`) e Redis local.
+  - Fluxo completo validado: `POST /delivery` (201), isolamento multiempresa (404), `POST /delivery/:id/assign` (200), transições `CREATED -> READY -> DISPATCHED -> IN_TRANSIT -> DELIVERED` (200), `POST /tracking/deliveries/:id/start` (201), envio de GPS simulado `POST /tracking/sessions/:id/locations` (201), broadcast Socket.IO `tracking:update` recebido por WEB e CUSTOMER (e isolado de outra organização), e `npm test` (112/112 backend, 3/3 api-client, 4/4 validators, 24/24 DOM jsdom, 11/11 PKCE) + `npm run typecheck` (8 workspaces).
+  - Pendência para Fase 3/4: validação visual interativa em navegador (subagente `browser` atingiu cota 429) e execução da migration `20261220000000_add_own_auth_tables` + bootstrap do primeiro OWNER em produção.
 
 ## 4. Próxima Tarefa Exata
 - **Fase 1 — Base do Perfil Profissional**: Revisar o modelo `DriverProfile` no `backend/prisma/schema.prisma` para suportar nome profissional, nome de usuário exclusivo (`username`), identificador de conexão e controles de privacidade, acompanhado de testes unitários e de validação.
