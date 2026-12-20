@@ -62,7 +62,8 @@ const orgContextPluginAsync: FastifyPluginAsync = async (fastify) => {
 
         ;(request as any).org = {
             id: membership.organizationId,
-            role: membership.role
+            role: membership.role,
+            userId: dbUser.id
         }
     })
 }
