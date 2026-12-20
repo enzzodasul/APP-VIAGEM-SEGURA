@@ -47,38 +47,45 @@ async function main() {
   await webPage.goto("http://localhost:5173/deliveries", { waitUntil: "networkidle" });
   const detailLink = await webPage.$('a[href^="/deliveries/"]');
   let webDetailUrl = null;
+  let webDetailText = "";
   if (detailLink) {
     await detailLink.click();
     await webPage.waitForTimeout(800);
     webDetailUrl = webPage.url();
+    webDetailText = await webPage.evaluate(() => document.body.innerText.slice(0, 300));
     await webPage.screenshot({ path: path.join(SCREENSHOT_DIR, "journey-web-detail.png") });
   }
 
-  // 3. DRIVER: open ENTREGA and MAPA tabs
+  // 3. DRIVER: open ENTREGA tab and inspect action buttons
   const entregaBtn = await drvPage.$('button:has-text("ENTREGA")');
   if (entregaBtn) {
     await entregaBtn.click();
     await drvPage.waitForTimeout(400);
   }
+  const drvButtons = await drvPage.evaluate(() =>
+    Array.from(document.querySelectorAll("button")).map((b) => b.innerText.trim()).filter(Boolean),
+  );
   await drvPage.screenshot({ path: path.join(SCREENSHOT_DIR, "journey-driver-entrega.png") });
 
-  // 4. CUSTOMER: open Acompanhar tab
-  const trackBtn = await custPage.$('button:has-text("Acompanhar")');
-  if (trackBtn) {
-    await trackBtn.click();
-    await custPage.waitForTimeout(500);
+  // 4. CUSTOMER: open Solicitar tab and inspect form/buttons
+  const solBtn = await custPage.$('button:has-text("Solicitar")');
+  if (solBtn) {
+    await solBtn.click();
+    await custPage.waitForTimeout(400);
   }
-  const custText = await custPage.evaluate(() => document.body.innerText.slice(0, 400));
-  await custPage.screenshot({ path: path.join(SCREENSHOT_DIR, "journey-customer-track.png") });
+  const custButtons = await custPage.evaluate(() =>
+    Array.from(document.querySelectorAll("button")).map((b) => b.innerText.trim()).filter(Boolean),
+  );
+  await custPage.screenshot({ path: path.join(SCREENSHOT_DIR, "journey-customer-solicitar.png") });
 
   await browser.close();
 
   console.log(
     JSON.stringify(
       {
-        web: { url: webPage.url(), webDetailUrl, errors: errors.web },
-        driver: { url: drvPage.url(), errors: errors.driver },
-        customer: { url: custPage.url(), hasTrackingText: custText.length > 20, errors: errors.customer },
+        web: { url: webPage.url(), webDetailUrl, hasDetailText: webDetailText.length > 20, errors: errors.web },
+        driver: { url: drvPage.url(), buttons: drvButtons, errors: errors.driver },
+        customer: { url: custPage.url(), buttons: custButtons, errors: errors.customer },
       },
       null,
       2,
