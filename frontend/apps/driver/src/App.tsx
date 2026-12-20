@@ -1121,6 +1121,23 @@ export function DriverApp() {
                                                     <button
                                                         type="button"
                                                         disabled={loading}
+                                                        onClick={() => void handleSendGps()}
+                                                        style={{
+                                                            padding: '10px 14px',
+                                                            borderRadius: 6,
+                                                            background: trackingSessionId ? '#0f766e' : '#0284c7',
+                                                            color: '#fff',
+                                                            border: 'none',
+                                                            fontWeight: 600
+                                                        }}
+                                                    >
+                                                        {trackingSessionId
+                                                            ? 'Rastreamento ativo (Encerrar)'
+                                                            : 'Iniciar rastreamento'}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        disabled={loading}
                                                         onClick={() =>
                                                             void handleTransition(
                                                                 DeliveryStatus.DELIVERED
