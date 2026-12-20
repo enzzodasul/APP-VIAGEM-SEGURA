@@ -98,6 +98,7 @@ async function upsertOrgAndUsers(
           displayName: spec.fullName,
           isOnline: true,
           isApproved: true,
+          isPublicProfile: true,
         },
         create: {
           userId: user.id,
@@ -105,6 +106,7 @@ async function upsertOrgAndUsers(
           displayName: spec.fullName,
           isOnline: true,
           isApproved: true,
+          isPublicProfile: true,
         },
       });
 

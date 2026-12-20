@@ -48,21 +48,29 @@ async function main() {
   // 2. CUSTOMER: open Conectar tab and accept invite code
   await custPage.click('button:has-text("Conectar")');
   await custPage.waitForTimeout(400);
+  let resolveStatus = null;
+  let resolveBody = null;
   if (inviteCode) {
     const codeInput = await custPage.$('input[placeholder*="INV-"]');
     if (codeInput) {
       await codeInput.fill(inviteCode);
-      await Promise.all([
+      const [resRes] = await Promise.all([
         custPage.waitForResponse((r) => r.url().includes("/driver-invites/resolve")),
         custPage.click('button[type="submit"]'),
       ]);
+      resolveStatus = resRes.status();
+      resolveBody = await resRes.json().catch(() => null);
       await custPage.waitForTimeout(400);
+      let connStatus = null;
+      let connBody = null;
       const confirmBtn = await custPage.$('button[type="button"]:has-text("Solicitar Conexão")');
       if (confirmBtn) {
-        await Promise.all([
+        const [connRes] = await Promise.all([
           custPage.waitForResponse((r) => r.url().includes("/driver-network/connections") && r.request().method() === "POST"),
           confirmBtn.click(),
         ]);
+        connStatus = connRes.status();
+        connBody = await connRes.json().catch(() => null);
         await custPage.waitForTimeout(500);
 
         // DRIVER accepts pending connection in Redes or Convites
@@ -109,6 +117,10 @@ async function main() {
     JSON.stringify(
       {
         inviteCode,
+        resolveStatus,
+        resolveBody,
+        connStatus: typeof connStatus !== "undefined" ? connStatus : null,
+        connBody: typeof connBody !== "undefined" ? connBody : null,
         createReqStatus,
         createReqId,
       },
