@@ -113,6 +113,26 @@ export function CustomerApp() {
       const currentRefresh = refreshTokenRef.current;
       if (!currentRefresh) return;
       try {
+        const authMode = (import.meta.env.VITE_AUTH_MODE ?? "own").trim().toLowerCase();
+        if (authMode !== "oidc") {
+          const apiBase = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
+          const res = await fetch(`${apiBase}/auth/refresh`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ refreshToken: currentRefresh }),
+          });
+          const data = (await res.json().catch(() => ({}))) as {
+            accessToken?: string;
+            refreshToken?: string;
+            expiresIn?: number;
+          };
+          if (!res.ok || typeof data.accessToken !== "string") {
+            throw new Error("Falha ao renovar sessão.");
+          }
+          setCustomerToken(data.accessToken);
+          scheduleRefresh(data.refreshToken ?? currentRefresh, data.expiresIn ?? 900);
+          return;
+        }
         const tokenEndpoint = import.meta.env.VITE_OIDC_TOKEN_URL ?? "/oidc/token";
         const body = new URLSearchParams({
           grant_type: "refresh_token",

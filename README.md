@@ -8,9 +8,9 @@ O Viagem Rastreada conecta clientes, motoristas independentes e estabelecimentos
 
 ### Funcionalidades Implementadas (Base Atual)
 
-- **Backend (Fastify + Prisma + PostgreSQL + Socket.IO)**: Autenticação OIDC/JWT, RBAC, ACL, isolamento multiempresa, CRUD e ciclo de vida de entregas, atribuição de motoristas, sessões GPS, streaming em tempo real via Socket.IO e inicialização opcional do Redis (`REDIS_ENABLED`).
-- **Painel Web (`frontend/apps/web`)**: React + Vite com Login OIDC, Dashboard operacional, Gestão de Entregas com paginação, Detalhes da Entrega e `TrackingPage` com mapa Leaflet e Socket.IO em tempo real.
-- **Apps Mobile Web/PWA (`frontend/apps/driver` e `frontend/apps/customer`)**: Estruturas executáveis React + Vite com autenticação OIDC, navegação em 3 painéis no entregador (`MAPA`, `ENTREGA`, `CHAT` preparado) e acompanhamento de entregas autorizadas no cliente.
+- **Backend (Fastify + Prisma + PostgreSQL + Socket.IO)**: Autenticação própria (`/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/verify-email`) com Argon2id, JWT de curta duração e rotação de refresh tokens (com compatibilidade OIDC opcional), RBAC, ACL, isolamento multiempresa, onboarding seguro (`POST /onboarding/bootstrap-owner`), CRUD e ciclo de vida de entregas, atribuição de motoristas, sessões GPS, streaming em tempo real via Socket.IO e inicialização opcional do Redis (`REDIS_ENABLED`).
+- **Painel Web (`frontend/apps/web`)**: React + Vite com Login próprio (e SSO OIDC opcional), Dashboard operacional, Gestão de Entregas com paginação, Detalhes da Entrega e `TrackingPage` com mapa Leaflet e Socket.IO em tempo real.
+- **Apps Mobile Web/PWA (`frontend/apps/driver` e `frontend/apps/customer`)**: Estruturas executáveis React + Vite com autenticação própria (e SSO OIDC opcional), navegação em 3 painéis no entregador (`MAPA`, `ENTREGA`, `CHAT`) e acompanhamento de entregas autorizadas no cliente.
 
 ### Visão em Evolução (Versão 1.5.0)
 
