@@ -6,6 +6,7 @@ export default defineConfig({
   server: {
     port: 5174,
     proxy: {
+      "/auth": "http://localhost:4000",
       "/me": "http://localhost:4000",
       "/delivery": "http://localhost:4000",
       "/deliveries": "http://localhost:4000",
