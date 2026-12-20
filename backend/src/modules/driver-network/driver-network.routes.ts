@@ -121,7 +121,7 @@ export const driverNetworkRoutes: FastifyPluginAsync = async (fastify) => {
 
     if (org.role === MembershipRole.CUSTOMER) {
       const connections = await fastify.prisma.driverConnection.findMany({
-        where: { customerUserId: user.sub, status: ConnectionStatus.ACCEPTED },
+        where: { customerUserId: org.userId ?? user.sub, status: ConnectionStatus.ACCEPTED },
         include: { driverProfile: true },
         take: 50,
       });

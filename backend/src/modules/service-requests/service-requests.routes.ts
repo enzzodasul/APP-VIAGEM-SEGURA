@@ -243,7 +243,7 @@ export const serviceRequestsRoutes: FastifyPluginAsync = async (fastify) => {
     if (!user) return reply.code(401).send({ error: "UNAUTHORIZED", message: "Autenticação necessária." });
 
     const requests = await fastify.prisma.serviceRequest.findMany({
-      where: { requesterUserId: user.sub },
+      where: { requesterUserId: org.userId ?? user.sub },
       orderBy: { createdAt: "desc" },
       take: 50,
     });
