@@ -211,7 +211,7 @@ export function attachTrackingSocket(
         const authz = await authorizeDeliveryRoomAccess(prisma, {
           deliveryId,
           organizationId: org.id,
-          userId: org.userId ?? user.sub,
+          userId: (org as { userId?: string }).userId ?? user.sub,
           role: org.role,
         });
 
