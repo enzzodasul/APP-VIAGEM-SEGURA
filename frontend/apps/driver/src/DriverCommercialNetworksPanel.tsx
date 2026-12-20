@@ -15,7 +15,19 @@ interface CommercialNetworkItem {
     joinedAt: string
 }
 
+interface PersonalConnectionRequest {
+    id: string
+    status: string
+    createdAt: string
+    customer?: {
+        id: string
+        fullName?: string | null
+        email?: string | null
+    }
+}
+
 export function DriverCommercialNetworksPanel({ getToken }: { getToken: () => string | null }) {
+    const [personalRequests, setPersonalRequests] = useState<PersonalConnectionRequest[]>([])
     const [invites, setInvites] = useState<CommercialInviteItem[]>([])
     const [networks, setNetworks] = useState<CommercialNetworkItem[]>([])
     const [loading, setLoading] = useState(false)
@@ -34,17 +46,20 @@ export function DriverCommercialNetworksPanel({ getToken }: { getToken: () => st
         setLoading(true)
         setError(null)
         try {
-            const [invRes, netRes] = await Promise.all([
+            const [invRes, netRes, persRes] = await Promise.all([
                 fetch('/commercial-network/driver/invites', { headers: authHeaders() }),
-                fetch('/commercial-network/driver/networks', { headers: authHeaders() })
+                fetch('/commercial-network/driver/networks', { headers: authHeaders() }),
+                fetch('/driver-network/requests/received', { headers: authHeaders() })
             ])
             const invData = await invRes.json()
             const netData = await netRes.json()
+            const persData = persRes.ok ? await persRes.json().catch(() => ({ requests: [] })) : { requests: [] }
             if (!invRes.ok)
                 throw new Error(invData.message ?? 'Erro ao carregar convites comerciais.')
             if (!netRes.ok) throw new Error(netData.message ?? 'Erro ao carregar redes comerciais.')
             setInvites(invData.invites ?? [])
             setNetworks(netData.networks ?? [])
+            setPersonalRequests(persData.requests ?? [])
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Falha ao carregar redes comerciais.')
         } finally {
@@ -83,8 +98,106 @@ export function DriverCommercialNetworksPanel({ getToken }: { getToken: () => st
         }
     }
 
+    async function respondPersonalConnection(connectionId: string, action: 'accept' | 'reject') {
+        setLoading(true)
+        setError(null)
+        setFeedback(null)
+        try {
+            const res = await fetch(
+                `/driver-network/connections/${encodeURIComponent(connectionId)}/${action}`,
+                {
+                    method: 'POST',
+                    headers: authHeaders(),
+                    body: '{}'
+                }
+            )
+            const data = await res.json()
+            if (!res.ok) throw new Error(data.message ?? 'Falha ao responder conexão pessoal.')
+            setFeedback(
+                action === 'accept'
+                    ? 'Conexão pessoal aceita com sucesso!'
+                    : 'Conexão pessoal recusada.'
+            )
+            await load()
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Erro ao responder conexão pessoal.')
+        } finally {
+            setLoading(false)
+        }
+    }
+
     return (
         <div style={{ display: 'grid', gap: 12 }}>
+            <div
+                style={{
+                    background: '#fff',
+                    padding: 16,
+                    borderRadius: 10,
+                    border: '1px solid #e2e8f0'
+                }}
+            >
+                <h2 style={{ margin: '0 0 8px', fontSize: 17 }}>Conexões Pessoais Pendentes</h2>
+                {personalRequests.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>
+                        Nenhuma solicitação de conexão pessoal pendente.
+                    </p>
+                ) : (
+                    <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: 8 }}>
+                        {personalRequests.map((req) => (
+                            <li
+                                key={req.id}
+                                style={{
+                                    padding: 10,
+                                    borderRadius: 8,
+                                    border: '1px solid #e2e8f0'
+                                }}
+                            >
+                                <div style={{ fontSize: 13 }}>
+                                    <strong>Conexão pessoal:</strong>{' '}
+                                    {req.customer?.fullName || req.customer?.email || req.id}{' '}
+                                    <span style={{ fontSize: 11, fontWeight: 700, color: '#0284c7' }}>
+                                        [{req.status}]
+                                    </span>
+                                </div>
+                                <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                                    <button
+                                        type="button"
+                                        disabled={loading}
+                                        onClick={() => void respondPersonalConnection(req.id, 'accept')}
+                                        style={{
+                                            padding: '6px 12px',
+                                            borderRadius: 6,
+                                            border: 'none',
+                                            background: '#087F70',
+                                            color: '#fff',
+                                            fontWeight: 600,
+                                            cursor: 'pointer'
+                                        }}
+                                    >
+                                        Aceitar
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={loading}
+                                        onClick={() => void respondPersonalConnection(req.id, 'reject')}
+                                        style={{
+                                            padding: '6px 12px',
+                                            borderRadius: 6,
+                                            border: '1px solid #cbd5e1',
+                                            background: '#f8fafc',
+                                            color: '#475569',
+                                            fontWeight: 600,
+                                            cursor: 'pointer'
+                                        }}
+                                    >
+                                        Recusar
+                                    </button>
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
             <div
                 style={{
                     background: '#fff',

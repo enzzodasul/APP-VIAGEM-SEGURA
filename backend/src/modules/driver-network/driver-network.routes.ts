@@ -166,8 +166,9 @@ export const driverNetworkRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.code(403).send({ error: "FORBIDDEN", message: "Apenas motoristas possuem solicitações recebidas." });
     }
 
+    const actorUserId = (org as { userId?: string }).userId ?? user.sub;
     const profile = await fastify.prisma.driverProfile.findUnique({
-      where: { userId_organizationId: { userId: user.sub, organizationId: org.id } },
+      where: { userId_organizationId: { userId: actorUserId, organizationId: org.id } },
       select: { id: true },
     });
     if (!profile) {
@@ -176,6 +177,7 @@ export const driverNetworkRoutes: FastifyPluginAsync = async (fastify) => {
 
     const requests = await fastify.prisma.driverConnection.findMany({
       where: { driverProfileId: profile.id, status: ConnectionStatus.PENDING },
+      include: { customer: { select: { id: true, fullName: true, email: true } } },
       take: 50,
     });
     return reply.code(200).send({ requests });
@@ -192,8 +194,9 @@ export const driverNetworkRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.code(403).send({ error: "FORBIDDEN", message: "Apenas clientes possuem solicitações enviadas." });
     }
 
+    const actorUserId = (org as { userId?: string }).userId ?? user.sub;
     const requests = await fastify.prisma.driverConnection.findMany({
-      where: { customerUserId: user.sub, status: ConnectionStatus.PENDING },
+      where: { customerUserId: actorUserId, status: ConnectionStatus.PENDING },
       take: 50,
     });
     return reply.code(200).send({ requests });
@@ -211,7 +214,8 @@ export const driverNetworkRoutes: FastifyPluginAsync = async (fastify) => {
       });
       if (!connection) return reply.code(404).send({ error: "NOT_FOUND", message: "Solicitação não encontrada." });
 
-      assertDriverCanRespond(connection, user.sub, connection.driverProfile.userId);
+      const actorUserId = (request.org as { userId?: string } | undefined)?.userId ?? user.sub;
+      assertDriverCanRespond(connection, actorUserId, connection.driverProfile.userId);
 
       const updated = await fastify.prisma.driverConnection.update({
         where: { id: connection.id },
@@ -235,7 +239,8 @@ export const driverNetworkRoutes: FastifyPluginAsync = async (fastify) => {
       });
       if (!connection) return reply.code(404).send({ error: "NOT_FOUND", message: "Solicitação não encontrada." });
 
-      assertDriverCanRespond(connection, user.sub, connection.driverProfile.userId);
+      const actorUserId = (request.org as { userId?: string } | undefined)?.userId ?? user.sub;
+      assertDriverCanRespond(connection, actorUserId, connection.driverProfile.userId);
 
       const updated = await fastify.prisma.driverConnection.update({
         where: { id: connection.id },
