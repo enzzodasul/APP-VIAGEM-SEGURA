@@ -370,8 +370,13 @@ export async function getDeliveryTrackingForViewer(
   }
 
   if (actorRole === MembershipRole.CUSTOMER) {
+    const dbUser = await prisma.user.findUnique({
+      where: { oidcSubject: actorUserId },
+      select: { id: true },
+    });
+    const resolvedUserId = dbUser?.id ?? actorUserId;
     const customerProfile = await prisma.customerProfile.findUnique({
-      where: { userId_organizationId: { userId: actorUserId, organizationId } },
+      where: { userId_organizationId: { userId: resolvedUserId, organizationId } },
       select: { id: true },
     });
     if (!customerProfile || customerProfile.id !== delivery.customerId) {

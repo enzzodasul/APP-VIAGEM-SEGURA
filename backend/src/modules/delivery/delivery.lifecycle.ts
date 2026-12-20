@@ -268,10 +268,14 @@ export async function transitionDeliveryStatus(
       );
     }
 
+    const resolvedActor = actorUserId.startsWith("own:")
+      ? (await tx.user.findUnique({ where: { oidcSubject: actorUserId }, select: { id: true } }))?.id ?? actorUserId
+      : actorUserId;
+
     const event = await tx.deliveryEvent.create({
       data: {
         deliveryId,
-        actorUserId,
+        actorUserId: resolvedActor,
         actorRole,
         fromStatus: currentStatus,
         toStatus: targetStatus,
@@ -408,10 +412,14 @@ export async function assignDriverToDelivery(
       },
     });
 
+    const resolvedActor = actorUserId.startsWith("own:")
+      ? (await tx.user.findUnique({ where: { oidcSubject: actorUserId }, select: { id: true } }))?.id ?? actorUserId
+      : actorUserId;
+
     const event = await tx.deliveryEvent.create({
       data: {
         deliveryId,
-        actorUserId,
+        actorUserId: resolvedActor,
         actorRole,
         fromStatus: delivery.status as DeliveryStatus,
         toStatus: delivery.status as DeliveryStatus,
@@ -487,10 +495,14 @@ export async function unassignDriverFromDelivery(
       now,
     });
 
+    const resolvedActor = actorUserId.startsWith("own:")
+      ? (await tx.user.findUnique({ where: { oidcSubject: actorUserId }, select: { id: true } }))?.id ?? actorUserId
+      : actorUserId;
+
     const event = await tx.deliveryEvent.create({
       data: {
         deliveryId,
-        actorUserId,
+        actorUserId: resolvedActor,
         actorRole,
         fromStatus: delivery.status as DeliveryStatus,
         toStatus: delivery.status as DeliveryStatus,
