@@ -39,53 +39,57 @@ async function main() {
     loginApp(custPage, "http://localhost:5175/", "customer.a@viagem.local", "CUSTOMER"),
   ]);
 
-  await webPage.screenshot({ path: path.join(SCREENSHOT_DIR, "journey-web-dashboard.png") });
-  await drvPage.screenshot({ path: path.join(SCREENSHOT_DIR, "journey-driver-home.png") });
-  await custPage.screenshot({ path: path.join(SCREENSHOT_DIR, "journey-customer-home.png") });
-
-  // 2. WEB: navigate to /deliveries and open first delivery detail
-  await webPage.goto("http://localhost:5173/deliveries", { waitUntil: "networkidle" });
-  const detailLink = await webPage.$('a[href^="/deliveries/"]');
+  // 2. WEB: navigate internally via React Router links (no page.goto!)
+  let webDeliveriesUrl = null;
   let webDetailUrl = null;
-  let webDetailText = "";
-  if (detailLink) {
-    await detailLink.click();
+  const navDeliveries = await webPage.$('a[href="/deliveries"]');
+  if (navDeliveries) {
+    await navDeliveries.click();
     await webPage.waitForTimeout(800);
-    webDetailUrl = webPage.url();
-    webDetailText = await webPage.evaluate(() => document.body.innerText.slice(0, 300));
-    await webPage.screenshot({ path: path.join(SCREENSHOT_DIR, "journey-web-detail.png") });
+    webDeliveriesUrl = webPage.url();
+    await webPage.screenshot({ path: path.join(SCREENSHOT_DIR, "journey-web-deliveries.png") });
+
+    const detailLink = await webPage.$('a[href^="/deliveries/"]');
+    if (detailLink) {
+      await detailLink.click();
+      await webPage.waitForTimeout(800);
+      webDetailUrl = webPage.url();
+      await webPage.screenshot({ path: path.join(SCREENSHOT_DIR, "journey-web-detail.png") });
+    }
   }
 
-  // 3. DRIVER: open ENTREGA tab and inspect action buttons
-  const entregaBtn = await drvPage.$('button:has-text("ENTREGA")');
-  if (entregaBtn) {
-    await entregaBtn.click();
-    await drvPage.waitForTimeout(400);
-  }
-  const drvButtons = await drvPage.evaluate(() =>
-    Array.from(document.querySelectorAll("button")).map((b) => b.innerText.trim()).filter(Boolean),
-  );
-  await drvPage.screenshot({ path: path.join(SCREENSHOT_DIR, "journey-driver-entrega.png") });
-
-  // 4. CUSTOMER: open Solicitar tab and inspect form/buttons
+  // 3. CUSTOMER: open Solicitar tab and inspect form inputs
   const solBtn = await custPage.$('button:has-text("Solicitar")');
   if (solBtn) {
     await solBtn.click();
     await custPage.waitForTimeout(400);
   }
-  const custButtons = await custPage.evaluate(() =>
-    Array.from(document.querySelectorAll("button")).map((b) => b.innerText.trim()).filter(Boolean),
+  const custInputs = await custPage.evaluate(() =>
+    Array.from(document.querySelectorAll("input, select, textarea")).map((el) => ({
+      tag: el.tagName.toLowerCase(),
+      type: el.getAttribute("type"),
+      placeholder: el.getAttribute("placeholder"),
+    })),
   );
   await custPage.screenshot({ path: path.join(SCREENSHOT_DIR, "journey-customer-solicitar.png") });
+
+  // 4. DRIVER: open ENTREGA tab and click Finalizar Entrega if active
+  const entregaBtn = await drvPage.$('button:has-text("ENTREGA")');
+  if (entregaBtn) {
+    await entregaBtn.click();
+    await drvPage.waitForTimeout(400);
+  }
+  const drvBody = await drvPage.evaluate(() => document.body.innerText.slice(0, 300));
+  await drvPage.screenshot({ path: path.join(SCREENSHOT_DIR, "journey-driver-entrega.png") });
 
   await browser.close();
 
   console.log(
     JSON.stringify(
       {
-        web: { url: webPage.url(), webDetailUrl, hasDetailText: webDetailText.length > 20, errors: errors.web },
-        driver: { url: drvPage.url(), buttons: drvButtons, errors: errors.driver },
-        customer: { url: custPage.url(), buttons: custButtons, errors: errors.customer },
+        web: { url: webPage.url(), webDeliveriesUrl, webDetailUrl, errors: errors.web },
+        customer: { url: custPage.url(), inputsCount: custInputs.length, errors: errors.customer },
+        driver: { url: drvPage.url(), hasEntregaText: drvBody.length > 20, errors: errors.driver },
       },
       null,
       2,
