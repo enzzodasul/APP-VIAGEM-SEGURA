@@ -153,11 +153,19 @@ export function attachTrackingSocket(
         return next(new Error("UNAUTHORIZED: Missing subject claim"));
       }
 
+      const resolvedUser = user.sub.startsWith("own:")
+        ? await prisma.user.findUnique({
+            where: { oidcSubject: user.sub },
+            select: { id: true },
+          })
+        : null;
+      const membershipUserId = resolvedUser?.id ?? user.sub;
+
       const membership = user.orgClaim
         ? await prisma.membership.findUnique({
             where: {
               userId_organizationId: {
-                userId: user.sub,
+                userId: membershipUserId,
                 organizationId: user.orgClaim,
               },
             },
@@ -165,7 +173,7 @@ export function attachTrackingSocket(
           })
         : await prisma.membership.findFirst({
             where: {
-              userId: user.sub,
+              userId: membershipUserId,
               status: MembershipStatus.ACTIVE,
             },
             select: { organizationId: true, role: true, status: true },
@@ -176,7 +184,7 @@ export function attachTrackingSocket(
       }
 
       socket.data.user = user;
-      socket.data.org = { id: membership.organizationId, role: membership.role };
+      socket.data.org = { id: membership.organizationId, role: membership.role, userId: membershipUserId };
       return next();
     } catch {
       return next(new Error("UNAUTHORIZED: Invalid token"));
@@ -203,7 +211,7 @@ export function attachTrackingSocket(
         const authz = await authorizeDeliveryRoomAccess(prisma, {
           deliveryId,
           organizationId: org.id,
-          userId: user.sub,
+          userId: org.userId ?? user.sub,
           role: org.role,
         });
 
