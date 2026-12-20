@@ -49,6 +49,12 @@ function setupValidCallbackMocks(expiresIn = 300) {
 describe("CUSTOMER Auth DOM (8 cenários individuais)", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.stubEnv("VITE_AUTH_MODE", "oidc");
+    vi.stubEnv("VITE_API_URL", "http://localhost:4000");
+    vi.stubEnv("VITE_OIDC_CLIENT_ID", "viagem-rastreada-customer");
+    vi.stubEnv("VITE_OIDC_TOKEN_URL", "https://auth.example.com/token");
+    vi.stubEnv("VITE_OIDC_ISSUER_URL", "https://auth.example.com");
+    vi.stubEnv("VITE_OIDC_JWKS_URI", "https://auth.example.com/certs");
     mockGetMe.mockReset();
     mockListDeliveries.mockReset();
     sessionStorage.clear();
