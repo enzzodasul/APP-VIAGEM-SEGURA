@@ -87,6 +87,7 @@ async function upsertOrgAndUsers(
     }
 
     if (spec.isDriver) {
+      const username = spec.email.split("@")[0].replace(/[^a-z0-9]/gi, "").toLowerCase();
       const profile = await prisma.driverProfile.upsert({
         where: {
           userId_organizationId: {
@@ -96,6 +97,7 @@ async function upsertOrgAndUsers(
         },
         update: {
           displayName: spec.fullName,
+          username,
           isOnline: true,
           isApproved: true,
           isPublicProfile: true,
@@ -104,6 +106,7 @@ async function upsertOrgAndUsers(
           userId: user.id,
           organizationId: org.id,
           displayName: spec.fullName,
+          username,
           isOnline: true,
           isApproved: true,
           isPublicProfile: true,
