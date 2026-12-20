@@ -46,7 +46,7 @@ export const driverInvitesRoutes: FastifyPluginAsync = async (fastify) => {
     }
 
     const profile = await fastify.prisma.driverProfile.findUnique({
-      where: { userId_organizationId: { userId: user.sub, organizationId: org.id } },
+      where: { userId_organizationId: { userId: (org as { userId?: string }).userId ?? user.sub, organizationId: org.id } },
       select: { id: true },
     });
     if (!profile) {
@@ -95,7 +95,7 @@ export const driverInvitesRoutes: FastifyPluginAsync = async (fastify) => {
     }
 
     const profile = await fastify.prisma.driverProfile.findUnique({
-      where: { userId_organizationId: { userId: user.sub, organizationId: org.id } },
+      where: { userId_organizationId: { userId: (org as { userId?: string }).userId ?? user.sub, organizationId: org.id } },
       select: { id: true },
     });
     if (!profile) {
@@ -216,7 +216,7 @@ export const driverInvitesRoutes: FastifyPluginAsync = async (fastify) => {
     if (!invite) {
       return reply.code(404).send({ error: "NOT_FOUND", message: "Convite não encontrado." });
     }
-    if (invite.driverProfile.userId !== user.sub) {
+    if (invite.driverProfile.userId !== ((org as { userId?: string }).userId ?? user.sub)) {
       return reply.code(403).send({ error: "FORBIDDEN", message: "Você não pode revogar convites de outro motorista." });
     }
 

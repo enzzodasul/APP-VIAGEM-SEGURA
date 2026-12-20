@@ -43,8 +43,10 @@ function handleError(err: unknown, reply: FastifyReply) {
 export const serviceRequestsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get<{ Querystring: { q?: string } }>(
     "/address-suggestions",
-    { config: { access: { resource: "service-requests", action: "create" } } },
     async (request, reply) => {
+      if (!request.user || !request.org) {
+        return reply.code(401).send({ error: "UNAUTHORIZED", message: "Autenticação necessária." });
+      }
       const q = request.query?.q?.trim() ?? "";
       if (q.length < 3) {
         return reply.code(200).send({ suggestions: [] });
