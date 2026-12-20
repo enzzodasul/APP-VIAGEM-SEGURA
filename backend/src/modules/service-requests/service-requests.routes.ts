@@ -126,10 +126,11 @@ export const serviceRequestsRoutes: FastifyPluginAsync = async (fastify) => {
         if (org.role !== MembershipRole.CUSTOMER) {
           return reply.code(403).send({ error: "FORBIDDEN", message: "Apenas clientes podem solicitar pela rede pessoal." });
         }
+        const actorUserId = (org as { userId?: string }).userId ?? user.sub;
         const conn = await fastify.prisma.driverConnection.findUnique({
           where: {
             customerUserId_driverProfileId: {
-              customerUserId: user.sub,
+              customerUserId: actorUserId,
               driverProfileId: driverProfile.id,
             },
           },
@@ -201,7 +202,7 @@ export const serviceRequestsRoutes: FastifyPluginAsync = async (fastify) => {
         const sr = await tx.serviceRequest.create({
           data: {
             organizationId: org.id,
-            requesterUserId: user.sub,
+            requesterUserId: (org as { userId?: string }).userId ?? user.sub,
             driverProfileId: driverProfile.id,
             origin: parsed.data.origin,
             status: ServiceRequestStatus.PENDING,
@@ -225,7 +226,7 @@ export const serviceRequestsRoutes: FastifyPluginAsync = async (fastify) => {
         await tx.serviceRequestEvent.create({
           data: {
             serviceRequestId: sr.id,
-            actorUserId: user.sub,
+            actorUserId: (request.org as { userId?: string } | undefined)?.userId ?? user.sub,
             fromStatus: null,
             toStatus: ServiceRequestStatus.PENDING,
           },
@@ -265,7 +266,7 @@ export const serviceRequestsRoutes: FastifyPluginAsync = async (fastify) => {
       assertRequesterCanCancelServiceRequest({
         status: sr.status,
         requesterUserId: sr.requesterUserId,
-        actorUserId: user.sub,
+        actorUserId: (request.org as { userId?: string } | undefined)?.userId ?? user.sub,
         actorRole: org.role,
         requestOrgId: sr.organizationId,
         actorOrgId: org.id,
@@ -279,7 +280,7 @@ export const serviceRequestsRoutes: FastifyPluginAsync = async (fastify) => {
         await tx.serviceRequestEvent.create({
           data: {
             serviceRequestId: sr.id,
-            actorUserId: user.sub,
+            actorUserId: (request.org as { userId?: string } | undefined)?.userId ?? user.sub,
             fromStatus: ServiceRequestStatus.PENDING,
             toStatus: ServiceRequestStatus.CANCELLED,
           },
@@ -299,7 +300,7 @@ export const serviceRequestsRoutes: FastifyPluginAsync = async (fastify) => {
     if (!user) return reply.code(401).send({ error: "UNAUTHORIZED", message: "Autenticação necessária." });
 
     const profiles = await fastify.prisma.driverProfile.findMany({
-      where: { userId: user.sub },
+      where: { userId: (request.org as { userId?: string } | undefined)?.userId ?? user.sub },
       select: { id: true },
     });
     const profileIds = profiles.map((p) => p.id);
@@ -328,7 +329,7 @@ export const serviceRequestsRoutes: FastifyPluginAsync = async (fastify) => {
       assertDriverCanRespondServiceRequest({
         status: sr.status,
         expiresAt: sr.expiresAt,
-        actorUserId: user.sub,
+        actorUserId: (request.org as { userId?: string } | undefined)?.userId ?? user.sub,
         driverUserId: sr.driverProfile.userId,
       });
 
@@ -409,7 +410,7 @@ export const serviceRequestsRoutes: FastifyPluginAsync = async (fastify) => {
         await tx.deliveryEvent.create({
           data: {
             deliveryId: delivery.id,
-            actorUserId: user.sub,
+            actorUserId: (request.org as { userId?: string } | undefined)?.userId ?? user.sub,
             actorRole: MembershipRole.DRIVER,
             fromStatus: null,
             toStatus: DeliveryStatus.DISPATCHED,
@@ -425,7 +426,7 @@ export const serviceRequestsRoutes: FastifyPluginAsync = async (fastify) => {
         await tx.serviceRequestEvent.create({
           data: {
             serviceRequestId: sr.id,
-            actorUserId: user.sub,
+            actorUserId: (request.org as { userId?: string } | undefined)?.userId ?? user.sub,
             fromStatus: ServiceRequestStatus.PENDING,
             toStatus: ServiceRequestStatus.ACCEPTED,
           },
@@ -455,7 +456,7 @@ export const serviceRequestsRoutes: FastifyPluginAsync = async (fastify) => {
       assertDriverCanRespondServiceRequest({
         status: sr.status,
         expiresAt: sr.expiresAt,
-        actorUserId: user.sub,
+        actorUserId: (request.org as { userId?: string } | undefined)?.userId ?? user.sub,
         driverUserId: sr.driverProfile.userId,
       });
 
@@ -467,7 +468,7 @@ export const serviceRequestsRoutes: FastifyPluginAsync = async (fastify) => {
         await tx.serviceRequestEvent.create({
           data: {
             serviceRequestId: sr.id,
-            actorUserId: user.sub,
+            actorUserId: (request.org as { userId?: string } | undefined)?.userId ?? user.sub,
             fromStatus: ServiceRequestStatus.PENDING,
             toStatus: ServiceRequestStatus.REJECTED,
           },

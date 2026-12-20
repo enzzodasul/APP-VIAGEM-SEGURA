@@ -13,8 +13,10 @@
 - **Fase 2 Local (Autenticação Própria, Socket.IO, GPS e Entrega Completa)**:
   - Autenticação própria (`/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/verify-email`) validada contra PostgreSQL local (`localhost:5435`) e Redis local.
   - Fluxo completo validado: `POST /delivery` (201), isolamento multiempresa (404), `POST /delivery/:id/assign` (200), transições `CREATED -> READY -> DISPATCHED -> IN_TRANSIT -> DELIVERED` (200), `POST /tracking/deliveries/:id/start` (201), envio de GPS simulado `POST /tracking/sessions/:id/locations` (201), broadcast Socket.IO `tracking:update` recebido por WEB e CUSTOMER (e isolado de outra organização), e `npm test` (112/112 backend, 3/3 api-client, 4/4 validators, 24/24 DOM jsdom, 11/11 PKCE) + `npm run typecheck` (8 workspaces).
-  - Validação interativa em navegador (Google Chrome headless via `playwright-core` em `backend/scripts/test-phase2-browser-e2e.mjs`): login real com autenticação própria aprovado nos três aplicativos (`http://localhost:5173/dashboard`, `http://localhost:5174/`, `http://localhost:5175/`) com `0` erros de console e `0` falhas HTTP 500.
-  - Pendência para Fase 3/4: execução da migration `20261220000000_add_own_auth_tables` e bootstrap do primeiro OWNER em produção.
+  - Validação interativa em navegador (Google Chrome headless via `playwright-core`):
+    - Conexão pessoal `DriverConnection` (`0dd2d5b2-efe9-4954-94a8-5e8d076c565d`) criada pela UI do `CUSTOMER` e aceita pela UI do `DRIVER` (`ACCEPTED`), sincronizada no `CUSTOMER`.
+    - Criação de solicitação de entrega pela UI do `CUSTOMER` (`POST /service-requests` → HTTP `201`, ID `b50cd81c-dc6f-497c-9d1d-fef94950a4ca`, `routeProvider: VALHALLA`).
+  - Pendência para Fase 3/4: aceitação da `ServiceRequest` pelo `DRIVER`, acompanhamento em tempo real no `CUSTOMER`/`WEB` e execução da migration `20261220000000_add_own_auth_tables` + bootstrap do primeiro OWNER em produção.
 
 ## 4. Próxima Tarefa Exata
 - **Fase 1 — Base do Perfil Profissional**: Revisar o modelo `DriverProfile` no `backend/prisma/schema.prisma` para suportar nome profissional, nome de usuário exclusivo (`username`), identificador de conexão e controles de privacidade, acompanhado de testes unitários e de validação.
